@@ -9,3 +9,5 @@
 /resources/fonts/*.ttf
 __pycache__/
 /.tools/
+/examples/language_bindings/csharp/bin/
+/examples/language_bindings/csharp/obj/

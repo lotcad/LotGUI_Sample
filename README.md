@@ -10,6 +10,11 @@ Vulkan 파이프라인, 위젯 내부 구현 및 OS 백엔드의 구현 소스�
 Windows x64용 LLVM-MinGW SDK와 macOS ARM64용 Apple Clang Release SDK는
 `sdk/packages`에 포함되어 있습니다.
 
+### C# / Python 프리뷰 (Windows x64)
+
+공통 LotUI DLL을 불러와 한글 버튼 이벤트와 대화상자의 확인·취소 결과를 처리합니다.
+[Windows x64 패키지](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.1) · [샘플 실행 안내](examples/language_bindings/README.md)
+
 ### Windows: VS Code에서 바로 빌드
 
 1. 이 저장소를 ZIP으로 내려받아 압축을 풀거나 clone합니다.
@@ -105,6 +110,12 @@ See [macOS build](docs/macos-build.md) for local configuration and runtime setup
 
 See [SDK distribution](docs/sdk-distribution.md), [custom drawing](docs/custom-draw.md)
 and [verification status](docs/verification.md).
+
+### C# / Python preview (Windows x64)
+
+Both examples load the same LotUI DLL, handle a button click and receive the
+modal's accepted or cancelled result.
+[Windows x64 package](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.1) · [Run the samples](examples/language_bindings/README.md)
 
 ## License
 
