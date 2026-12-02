@@ -13,7 +13,7 @@ Windows x64용 LLVM-MinGW SDK와 macOS ARM64용 Apple Clang Release SDK는
 ### C# / Python 프리뷰 (Windows x64)
 
 공통 LotUI DLL을 불러와 한글 버튼 이벤트와 대화상자의 확인·취소 결과를 처리합니다.
-[Windows x64 패키지](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.1) · [샘플 실행 안내](examples/language_bindings/README.md)
+[Windows x64 패키지](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.2) · [샘플 실행 안내](examples/language_bindings/README.md)
 
 ### Windows: VS Code에서 바로 빌드
 
@@ -115,7 +115,7 @@ and [verification status](docs/verification.md).
 
 Both examples load the same LotUI DLL, handle a button click and receive the
 modal's accepted or cancelled result.
-[Windows x64 package](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.1) · [Run the samples](examples/language_bindings/README.md)
+[Windows x64 package](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.2) · [Run the samples](examples/language_bindings/README.md)
 
 ## License
 
@@ -124,9 +124,9 @@ license and copyright notices. See [LICENSE](LICENSE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This split does not retroactively
 change the license of already published code or decide a future binary SDK license.
 
-## LotUI Designer for VS Code
+## LotGUI Designer for VS Code
 
-Use the [LotUI Designer extension](tools/vscode-lotml-designer/README.md) to
+Use the [LotGUI Designer extension](tools/vscode-lotml-designer/README.md) to
 edit the layouts in [examples/settings.lotml](examples/settings.lotml) and
 [examples/ribbon.lotml](examples/ribbon.lotml). Build the lotml_preview target
 against the DesktopSDK to open the current layout in the native Vulkan renderer.
