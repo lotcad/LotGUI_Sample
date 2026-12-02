@@ -12,8 +12,8 @@ Windows x64용 LLVM-MinGW SDK와 macOS ARM64용 Apple Clang Release SDK는
 
 ### C# / Python 프리뷰 (Windows x64)
 
-공통 LotUI DLL을 불러와 한글 버튼 이벤트와 대화상자의 확인·취소 결과를 처리합니다.
-[Windows x64 패키지](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.2) · [샘플 실행 안내](examples/language_bindings/README.md)
+LotGUI Designer에서 버튼을 더블클릭해 생성한 C# 또는 Python 이벤트를 실제 Windows 앱에서 실행합니다.
+[Windows x64 패키지](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.3) · [샘플 실행 안내](examples/language_bindings/README.md)
 
 ### Windows: VS Code에서 바로 빌드
 
@@ -115,7 +115,7 @@ and [verification status](docs/verification.md).
 
 Both examples load the same LotUI DLL, handle a button click and receive the
 modal's accepted or cancelled result.
-[Windows x64 package](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.2) · [Run the samples](examples/language_bindings/README.md)
+[Windows x64 package](https://github.com/lotcad/LotGUI_Sample/releases/tag/language-bindings-v0.1.0-preview.3) · [Run the samples](examples/language_bindings/README.md)
 
 ## License
 
