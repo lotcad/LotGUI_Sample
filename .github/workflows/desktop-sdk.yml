@@ -97,8 +97,8 @@ jobs:
           cmake --build build-consumer --target lotml_preview --parallel 3
           build-consumer/lotml_preview --schema | jq -e 'any(.[]; .type == "Canvas")'
           if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a build-consumer/lotml_preview --size 480 320 \
-              examples/canvas.lotml --capture "$RUNNER_TEMP/canvas.ppm"
+            timeout 45s xvfb-run -a build-consumer/lotml_preview --size 480 320 \
+              --capture "$RUNNER_TEMP/canvas.ppm" examples/canvas.lotml
             test -s "$RUNNER_TEMP/canvas.ppm"
           fi
 
