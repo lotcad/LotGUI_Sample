@@ -118,16 +118,24 @@ function at(root, path) {
   return path.reduce((node, index) => node?.children[index], root);
 }
 
-function propertiesFor(schema, node) {
+const canvasCoordinates = ['x', 'y'].map(name => ({ name, type: 'number', default: '0' }));
+
+function propertiesFor(schema, node, parent) {
   return [...(schema.find(item => item.type === node.type)?.properties || []),
-    ...sharedProperties];
+    ...sharedProperties, ...(parent?.type === 'Canvas' ? canvasCoordinates : [])];
+}
+
+function canvasPosition(x, y) {
+  if (![x, y].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0))
+    throw new Error('Canvas 좌표는 0 이상의 숫자여야 합니다.');
+  return ' x="' + x + '" y="' + y + '"';
 }
 
 function canInsert(schema, node, type) {
   if (!schema.some(item => item.type === type)) return false;
   if (node.type === 'Ribbon') return type === 'RibbonTab';
   if (type === 'RibbonTab') return false;
-  if (['Row', 'Column'].includes(node.type)) return true;
+  if (['Row', 'Column', 'Canvas'].includes(node.type)) return true;
   if (!['RibbonTab', 'RibbonGroup', 'Button', 'Checkbox'].includes(node.type))
     return false;
   return node.children.length === 0 && !(node.attrs.text || node.text.trim());
@@ -144,7 +152,7 @@ function edit(source, root, schema, operation) {
   const selectedTab = ribbon && ribbon.attrs.selectedTab === node.attrs.tabId
     ? ribbon.properties.find(item => item.name === 'selectedTab') : undefined;
   if (kind === 'property') {
-    const property = propertiesFor(schema, node).find(item => item.name === operation.name);
+    const property = propertiesFor(schema, node, parent).find(item => item.name === operation.name);
     if (!property || typeof operation.value !== 'string' || operation.value.length > 4096)
       throw new Error('지원하지 않는 속성입니다.');
     const value = operation.value;
@@ -162,6 +170,8 @@ function edit(source, root, schema, operation) {
         (enums[property.name] && !enums[property.name].includes(value)) ||
         (property.type === 'insets' && (![1, 2, 4].includes(parts.length) || !parts.every(isNumber))))
       throw new Error('속성 형식을 확인하세요.');
+    if (canvasCoordinates.some(item => item.name === property.name) && Number(value) < 0)
+      throw new Error('Canvas 좌표는 0 이상의 숫자여야 합니다.');
     const escaped = encode(value);
     const change = existing ? make(existing.valueStart, existing.valueEnd, escaped) :
       make(node.attributeEnd, node.attributeEnd, ' ' + property.name + '="' + escaped + '"');
@@ -184,7 +194,7 @@ function edit(source, root, schema, operation) {
       Label: ' text="레이블"', Button: ' text="버튼"',
       Checkbox: ' text="확인"', TextField: ' text="입력"',
       Box: ' width="64" height="28" color="#080A0D"',
-      Row: ' spacing="8"', Column: ' spacing="8"',
+      Row: ' spacing="8"', Column: ' spacing="8"', Canvas: ' width="480" height="320"',
       RibbonGroup: ' title="그룹"'
     };
     const ids = new Set(node.children.map(child => child.attrs.tabId));
@@ -192,7 +202,8 @@ function edit(source, root, schema, operation) {
     while (ids.has('tab' + number)) number++;
     const attrs = type === 'RibbonTab' ? ' tabId="tab' + number + '" title="탭 ' + number + '"' :
       defaults[type] || '';
-    const xml = '<' + type + attrs + ' />';
+    const position = node.type === 'Canvas' ? canvasPosition(operation.x ?? 0, operation.y ?? 0) : '';
+    const xml = '<' + type + attrs + position + ' />';
     const eol = source.includes('\r\n') ? '\r\n' : '\n';
     const lineStart = source.lastIndexOf('\n', node.start - 1) + 1;
     const before = source.slice(lineStart, node.start);
@@ -209,6 +220,14 @@ function edit(source, root, schema, operation) {
     if (/^[\t ]*$/.test(source.slice(closeLineStart, node.closeStart)))
       return make(closeLineStart, closeLineStart, nested + xml + eol, selection);
     return make(node.closeStart, node.closeStart, eol + nested + xml + eol + indent, selection);
+  }
+  if (kind === 'position') {
+    if (parent?.type !== 'Canvas') throw new Error('Canvas 안의 위젯만 자유롭게 이동할 수 있습니다.');
+    let tag = source.slice(node.start, node.attributeEnd);
+    const oldCoordinates = node.properties.filter(item => item.name === 'x' || item.name === 'y');
+    for (const item of oldCoordinates.sort((a, b) => b.start - a.start))
+      tag = tag.slice(0, item.start - node.start) + tag.slice(item.end - node.start);
+    return make(node.start, node.attributeEnd, tag + canvasPosition(operation.x, operation.y));
   }
   if (!path.length) throw new Error('루트 위젯은 삭제하거나 이동할 수 없습니다.');
   if (kind === 'remove') {

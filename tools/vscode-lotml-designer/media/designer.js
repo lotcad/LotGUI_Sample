@@ -10,12 +10,13 @@
   };
   const key = path => path.join('.');
   const dragType = 'application/x-lotml-widget';
+  const moveType = 'application/x-lotml-position';
   let root, schema = [], selection = [], version = 0;
-  const captions = { Row: '가로 배치', Column: '세로 배치', Box: '박스',
+  const captions = { Row: '가로 배치', Column: '세로 배치', Canvas: 'Canvas (자유 배치)', Box: '박스',
     Label: '레이블', Button: '버튼', Checkbox: '체크박스',
     TextField: '입력창', NumericInput: '숫자 입력', Ribbon: '리본',
     RibbonTab: '리본 탭', RibbonGroup: '리본 그룹' };
-  const mainProps = new Set(['id', 'text', 'title', 'tabId', 'width', 'height',
+  const mainProps = new Set(['id', 'text', 'title', 'tabId', 'width', 'height', 'x', 'y',
     'padding', 'spacing', 'fontSize', 'value', 'checked', 'enabled', 'background',
     'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'flex', 'mainAlign', 'crossAlign']);
   const sequences = new Map();
@@ -146,28 +147,71 @@
     outer.dataset.path = nodeKey;
     outer.title = type + (a.id ? ' · ' + a.id : '');
     styles(node, outer);
+    const parentPath = path.slice(0, -1);
+    if (path.length && model.at(root, parentPath)?.type === 'Canvas') {
+      outer.style.position = 'absolute';
+      outer.style.left = px(a.x ?? 0);
+      outer.style.top = px(a.y ?? 0);
+      if (type === 'Button') {
+        outer.style.width = px(a.width ?? 120);
+        outer.style.height = px(a.height ?? 40);
+      }
+      outer.classList.add('canvas-child');
+      outer.draggable = true;
+      outer.addEventListener('dragstart', event => {
+        event.stopPropagation();
+        const rect = outer.getBoundingClientRect();
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData(moveType, JSON.stringify({
+          path, dx: event.clientX - rect.left, dy: event.clientY - rect.top
+        }));
+      });
+    }
     outer.addEventListener('click', event => { event.stopPropagation(); pick(path); });
     outer.addEventListener('dblclick', event => { event.stopPropagation(); openEvent(path); });
     if (schema.find(item => item.type === type)?.allowsChildren) {
       outer.addEventListener('dragover', event => {
-        if (event.dataTransfer.types.includes(dragType)) {
+        const move = type === 'Canvas' && event.dataTransfer.types.includes(moveType);
+        if (move || event.dataTransfer.types.includes(dragType)) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = 'copy';
+          event.dataTransfer.dropEffect = move ? 'move' : 'copy';
         }
       });
       outer.addEventListener('drop', event => {
         const dragged = event.dataTransfer.getData(dragType);
-        if (!dragged) return;
+        const move = type === 'Canvas' && event.dataTransfer.getData(moveType);
+        if (!dragged && !move) return;
         event.preventDefault();
         event.stopPropagation();
-        if (canAdd(node, dragged)) postEdit('add', { type: dragged, path });
+        const position = (dx = 0, dy = 0) => {
+          const rect = outer.getBoundingClientRect();
+          return {
+            x: Math.max(0, Math.round(event.clientX - rect.left - dx)),
+            y: Math.max(0, Math.round(event.clientY - rect.top - dy))
+          };
+        };
+        if (move) {
+          let payload;
+          try { payload = JSON.parse(move); } catch { return; }
+          if (!Array.isArray(payload?.path) || !model.at(root, payload.path) ||
+              key(payload.path.slice(0, -1)) !== key(path) ||
+              !Number.isFinite(payload.dx) || !Number.isFinite(payload.dy)) return;
+          postEdit('position', { path: payload.path, ...position(payload.dx, payload.dy) });
+        } else if (canAdd(node, dragged)) {
+          postEdit('add', { type: dragged, path, ...(type === 'Canvas' ? position() : {}) });
+        }
         else say('이 위치에는 ' + dragged + '을(를) 추가할 수 없습니다.');
       });
     }
     const appendChildren = (host = outer) =>
       node.children.forEach((child, index) => host.append(designWidget(child, [...path, index])));
-    if (type === 'Column' || type === 'Row') {
+    if (type === 'Canvas') {
+      outer.style.width = px(a.width ?? 480);
+      outer.style.height = px(a.height ?? 320);
+      outer.style.overflow = 'hidden';
+      appendChildren();
+    } else if (type === 'Column' || type === 'Row') {
       outer.style.display = 'flex';
       outer.style.flexDirection = type === 'Row' ? 'row' : 'column';
       outer.style.gap = px(a.spacing) || '0';
@@ -250,7 +294,7 @@
     if (!node) return;
     const additional = create('details');
     additional.append(create('summary', '', '스타일 및 이벤트'));
-    for (const property of model.propertiesFor(schema, node)) {
+    for (const property of model.propertiesFor(schema, node, parent)) {
       const row = create('label', 'property');
       row.append(create('span', '', property.name + (property.required ? ' *' : '')));
       const choices = model.enums[property.name] ||

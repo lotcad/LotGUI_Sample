@@ -40,6 +40,10 @@
     {"name":"cornerRadius","type":"number","default":"5","required":false},
     {"name":"focusRingWidth","type":"number","default":"2","required":false}
   ]},
+  {"type":"Canvas","allowsChildren":true,"properties":[
+    {"name":"width","type":"number","default":"480","required":false},
+    {"name":"height","type":"number","default":"320","required":false}
+  ]},
   {"type":"Column","allowsChildren":true,"properties":[
     {"name":"spacing","type":"number","default":"0","required":false},
     {"name":"padding","type":"insets","default":"0","required":false},

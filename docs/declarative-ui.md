@@ -68,6 +68,25 @@ Up/Down/PageUp/PageDown/Home/End. Direct digit entry will reuse `TextField`'s
 committed text and IME event path; it is intentionally not implemented as
 platform-specific virtual-key parsing.
 
+## Canvas placement
+
+Use `Canvas` for positions relative to its top-left corner, in logical pixels.
+The Canvas has a preferred size (480 by 320 by default). Its direct children
+accept nonnegative `x` and `y`, which default to zero. Resizing the parent clips
+overflow without moving the children. Child order controls painting, pointer
+priority for overlapping widgets, and keyboard traversal.
+
+```xml
+<Canvas width="480" height="320">
+  <Button text="Apply" x="48" y="36" width="140" height="40" />
+  <Button text="Cancel" x="260" y="170" width="140" height="40" />
+</Canvas>
+```
+
+In LotGUI Designer, drop a control on a Canvas and drag it again to adjust its
+position. Open [the Canvas example](../examples/canvas.lotml) and use the
+Vulkan preview to see the native result. It requires a Canvas-capable SDK.
+
 ## Ribbon layout
 
 `RibbonTab` and `RibbonGroup` are retained structural widgets. A group accepts

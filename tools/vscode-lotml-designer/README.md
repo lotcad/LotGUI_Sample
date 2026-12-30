@@ -14,6 +14,18 @@ for form controls and `examples/ribbon.lotml` for a ribbon.
   in the property panel. The designer remembers the choice per layout.
 - Open **LotML 소스** to edit the markup. The canvas refreshes when the source changes.
 
+### Free positioning with Canvas
+
+Open `examples/canvas.lotml` or add **Canvas (자유 배치)** to a layout. Drop a
+Button from the palette onto the Canvas, then drag the button again to adjust
+its position. You can also edit its `x` and `y` in the property panel. These
+coordinates are in logical pixels from the Canvas's top-left corner, and
+resizing clips overflow without changing the stored positions.
+
+Use **Vulkan 미리보기** with an SDK that supports Canvas to see the native layout.
+The Windows portable SDK in this checkout includes this support. Other SDKs
+must be rebuilt with the updated LotML loader to open Canvas layouts.
+
 The design canvas uses a layout approximation. **Vulkan 미리보기** opens the
 current in-memory document, including unsaved changes, in the actual LotGUI
 renderer at the selected window size. Double-clicking a widget in this window

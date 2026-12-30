@@ -1,0 +1,4 @@
+<Canvas id="canvas" width="480" height="320">
+  <Button id="first" text="첫 번째 버튼" x="48" y="36" width="140" height="40" />
+  <Button id="second" text="두 번째 버튼" x="260" y="170" width="140" height="40" />
+</Canvas>
