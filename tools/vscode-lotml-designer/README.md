@@ -4,6 +4,11 @@ Open a `.lotml` layout from Explorer with **LotGUI: Open Designer**, or use
 **LotGUI: New LotML Layout** in the Command Palette. Try `examples/settings.lotml`
 for form controls and `examples/ribbon.lotml` for a ribbon.
 
+Use **New → 현재 디자인 복제** to save the current layout, including unsaved
+changes, under a new `.lotml` filename and open it in Designer. Choose
+**기본 디자인으로 시작** for a starter layout. A copy retains the event names
+in LotML and uses your application's existing handlers when they are registered.
+
 - Click a widget in the outline or on the canvas to edit its properties.
 - Select a container and click a palette entry, or drag a widget from the
   palette onto a container. The outline and canvas both follow the LotML source.
@@ -17,10 +22,12 @@ for form controls and `examples/ribbon.lotml` for a ribbon.
 ### Free positioning with Canvas
 
 Open `examples/canvas.lotml` or add **Canvas (자유 배치)** to a layout. Drop a
-Button from the palette onto the Canvas, then drag the button again to adjust
-its position. You can also edit its `x` and `y` in the property panel. These
-coordinates are in logical pixels from the Canvas's top-left corner, and
-resizing clips overflow without changing the stored positions.
+Button from the palette onto the Canvas, then drag the control to move it.
+Select a control and drag its bottom-right handle to resize it. The Designer
+saves the result in LotML and undo reverts the entire drag. You can also edit
+`x`, `y` and the size in the property panel. Widgets without a `width` or
+`height` use matching minimum and maximum values for that dimension. Positions
+are logical pixels from the Canvas's top-left corner. The Canvas clips overflow.
 
 Use **Vulkan 미리보기** with an SDK that supports Canvas to see the native layout.
 The Windows portable SDK in this checkout includes this support. Other SDKs
@@ -37,6 +44,11 @@ If an event is unassigned, opening its code adds an event name to LotML and
 creates a handler in a companion header such as `settings.lotml.events.h`.
 Opening it again retains the handler body. The designer also looks up named
 handlers registered through common `LoadOptions::events` expressions in the workspace.
+
+With the VS Code C/C++ extension installed, opening C++ event code adds the
+LotGUI SDK include directory to the trusted workspace's IntelliSense settings
+when the SDK is present. Designer checks `sdk/include`, `include`, and
+`.tools/sdk/include`, and keeps existing include paths and compile commands.
 
 Include the companion header and call its `bindEvents` before loading the layout.
 Use `examples/settings.lotml` and `examples/settings.lotml.events.h` as a pair.

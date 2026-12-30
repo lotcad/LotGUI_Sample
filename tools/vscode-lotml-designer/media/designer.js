@@ -10,7 +10,6 @@
   };
   const key = path => path.join('.');
   const dragType = 'application/x-lotml-widget';
-  const moveType = 'application/x-lotml-position';
   let root, schema = [], selection = [], version = 0;
   const captions = { Row: '가로 배치', Column: '세로 배치', Canvas: 'Canvas (자유 배치)', Box: '박스',
     Label: '레이블', Button: '버튼', Checkbox: '체크박스',
@@ -139,6 +138,73 @@
     outer.classList.toggle('disabled-widget', a.enabled === 'false');
   }
 
+  function enableCanvasManipulation(outer, node, path) {
+    const axes = model.canvasSizeAxes(schema, node);
+    const handle = create('span', 'resize-handle');
+    handle.title = '크기 조절';
+    handle.setAttribute('aria-hidden', 'true');
+    outer.classList.add('canvas-child');
+    outer.append(handle);
+    for (const { name, minimum } of axes) {
+      if (outer.style[name] && node.attrs[minimum] === undefined) outer.style[minimum] = '0';
+    }
+
+    let gesture;
+    outer.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !event.isPrimary || event.target.closest('.widget') !== outer ||
+          event.target.closest('button')) return;
+      event.stopPropagation();
+      const bounds = outer.getBoundingClientRect();
+      gesture = {
+        pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+        resize: event.target === handle, style: outer.style.cssText, bounds,
+        x: Number(node.attrs.x) || 0, y: Number(node.attrs.y) || 0
+      };
+      outer.setPointerCapture(event.pointerId);
+    });
+    outer.addEventListener('pointermove', event => {
+      if (gesture?.pointer !== event.pointerId) return;
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      if (!gesture.change && Math.max(Math.abs(dx), Math.abs(dy)) < 3) return;
+      if (!gesture.change) pick(path);
+      if (gesture.resize) {
+        const change = {};
+        for (const { name, minimum, maximum, hasSize } of axes) {
+          const lower = hasSize ? Math.max(1, Number(node.attrs[minimum]) || 0) : 1;
+          const limit = Number(node.attrs[maximum]);
+          const upper = hasSize && Number.isFinite(limit) ? Math.max(lower, limit) : Infinity;
+          const delta = name === 'width' ? dx : dy;
+          const value = Math.min(upper, Math.max(lower, Math.round(gesture.bounds[name] + delta)));
+          outer.style[name] = px(value);
+          if (!hasSize) outer.style[minimum] = outer.style[maximum] = px(value);
+          change[name] = value;
+        }
+        gesture.change = change;
+      } else {
+        const x = Math.max(0, Math.round(gesture.x + dx));
+        const y = Math.max(0, Math.round(gesture.y + dy));
+        outer.style.left = px(x);
+        outer.style.top = px(y);
+        gesture.change = { x, y };
+      }
+    });
+    outer.addEventListener('pointerup', event => {
+      if (gesture?.pointer !== event.pointerId) return;
+      const completed = gesture;
+      gesture = undefined;
+      if (completed.change) {
+        outer.style.cssText = completed.style;
+        postEdit(completed.resize ? 'resize' : 'position', { path, ...completed.change });
+      }
+    });
+    outer.addEventListener('lostpointercapture', event => {
+      if (gesture?.pointer !== event.pointerId) return;
+      outer.style.cssText = gesture.style;
+      gesture = undefined;
+    });
+  }
+
   function designWidget(node, path) {
     const a = node.attrs;
     const type = node.type;
@@ -147,8 +213,8 @@
     outer.dataset.path = nodeKey;
     outer.title = type + (a.id ? ' · ' + a.id : '');
     styles(node, outer);
-    const parentPath = path.slice(0, -1);
-    if (path.length && model.at(root, parentPath)?.type === 'Canvas') {
+    const inCanvas = path.length > 0 && model.at(root, path.slice(0, -1))?.type === 'Canvas';
+    if (inCanvas) {
       outer.style.position = 'absolute';
       outer.style.left = px(a.x ?? 0);
       outer.style.top = px(a.y ?? 0);
@@ -156,52 +222,33 @@
         outer.style.width = px(a.width ?? 120);
         outer.style.height = px(a.height ?? 40);
       }
-      outer.classList.add('canvas-child');
-      outer.draggable = true;
-      outer.addEventListener('dragstart', event => {
-        event.stopPropagation();
-        const rect = outer.getBoundingClientRect();
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData(moveType, JSON.stringify({
-          path, dx: event.clientX - rect.left, dy: event.clientY - rect.top
-        }));
-      });
     }
     outer.addEventListener('click', event => { event.stopPropagation(); pick(path); });
     outer.addEventListener('dblclick', event => { event.stopPropagation(); openEvent(path); });
     if (schema.find(item => item.type === type)?.allowsChildren) {
       outer.addEventListener('dragover', event => {
-        const move = type === 'Canvas' && event.dataTransfer.types.includes(moveType);
-        if (move || event.dataTransfer.types.includes(dragType)) {
+        if (event.dataTransfer.types.includes(dragType)) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = move ? 'move' : 'copy';
+          event.dataTransfer.dropEffect = 'copy';
         }
       });
       outer.addEventListener('drop', event => {
         const dragged = event.dataTransfer.getData(dragType);
-        const move = type === 'Canvas' && event.dataTransfer.getData(moveType);
-        if (!dragged && !move) return;
+        if (!dragged) return;
         event.preventDefault();
         event.stopPropagation();
-        const position = (dx = 0, dy = 0) => {
-          const rect = outer.getBoundingClientRect();
-          return {
-            x: Math.max(0, Math.round(event.clientX - rect.left - dx)),
-            y: Math.max(0, Math.round(event.clientY - rect.top - dy))
-          };
-        };
-        if (move) {
-          let payload;
-          try { payload = JSON.parse(move); } catch { return; }
-          if (!Array.isArray(payload?.path) || !model.at(root, payload.path) ||
-              key(payload.path.slice(0, -1)) !== key(path) ||
-              !Number.isFinite(payload.dx) || !Number.isFinite(payload.dy)) return;
-          postEdit('position', { path: payload.path, ...position(payload.dx, payload.dy) });
-        } else if (canAdd(node, dragged)) {
-          postEdit('add', { type: dragged, path, ...(type === 'Canvas' ? position() : {}) });
+        if (!canAdd(node, dragged)) {
+          say('이 위치에는 ' + dragged + '을(를) 추가할 수 없습니다.');
+          return;
         }
-        else say('이 위치에는 ' + dragged + '을(를) 추가할 수 없습니다.');
+        const position = {};
+        if (type === 'Canvas') {
+          const rect = outer.getBoundingClientRect();
+          position.x = Math.max(0, Math.round(event.clientX - rect.left));
+          position.y = Math.max(0, Math.round(event.clientY - rect.top));
+        }
+        postEdit('add', { type: dragged, path, ...position });
       });
     }
     const appendChildren = (host = outer) =>
@@ -278,6 +325,7 @@
       outer.append(create('span', 'hint', type));
       appendChildren();
     }
+    if (inCanvas) enableCanvasManipulation(outer, node, path);
     return outer;
   }
 
@@ -354,6 +402,7 @@
   for (const name of ['remove', 'up', 'down'])
     byId(name).addEventListener('click', () => postEdit(name));
   byId('source').addEventListener('click', () => vscode.postMessage({ kind: 'source' }));
+  byId('new-layout').addEventListener('click', () => vscode.postMessage({ kind: 'newLayout' }));
   byId('native').addEventListener('click', () => vscode.postMessage({
     kind: 'native', width: byId('width').valueAsNumber, height: byId('height').valueAsNumber
   }));

@@ -140,6 +140,20 @@ summary { cursor: pointer; padding-block: 7px; }
 }
 .widget.selected { outline: 1px solid var(--accent); outline-offset: -1px; }
 .widget:not(.selected):hover { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.canvas-child { cursor: move; touch-action: none; user-select: none; }
+.resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  border: 1px solid var(--surface);
+  cursor: nwse-resize;
+  visibility: hidden;
+}
+.canvas-child.selected > .resize-handle { visibility: visible; }
 .disabled-widget { opacity: .55; }
 .widget-Button, .widget-TextField, .widget-NumericInput {
   display: flex;

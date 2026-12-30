@@ -128,8 +128,19 @@ function propertiesFor(schema, node, parent) {
 function canvasPosition(x, y) {
   if (![x, y].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0))
     throw new Error('Canvas 좌표는 0 이상의 숫자여야 합니다.');
-  return ' x="' + x + '" y="' + y + '"';
+  return { x, y };
 }
+
+function canvasSizeAxes(schema, node) {
+  const properties = schema.find(item => item.type === node.type)?.properties || [];
+  return ['width', 'height'].map(name => ({
+    name, minimum: 'min' + name[0].toUpperCase() + name.slice(1),
+    maximum: 'max' + name[0].toUpperCase() + name.slice(1),
+    hasSize: properties.some(property => property.name === name && property.type === 'number')
+  }));
+}
+
+const formatAttributes = pairs => pairs.map(([name, value]) => ' ' + name + '="' + value + '"').join('');
 
 function canInsert(schema, node, type) {
   if (!schema.some(item => item.type === type)) return false;
@@ -202,7 +213,8 @@ function edit(source, root, schema, operation) {
     while (ids.has('tab' + number)) number++;
     const attrs = type === 'RibbonTab' ? ' tabId="tab' + number + '" title="탭 ' + number + '"' :
       defaults[type] || '';
-    const position = node.type === 'Canvas' ? canvasPosition(operation.x ?? 0, operation.y ?? 0) : '';
+    const position = node.type === 'Canvas'
+      ? formatAttributes(Object.entries(canvasPosition(operation.x ?? 0, operation.y ?? 0))) : '';
     const xml = '<' + type + attrs + position + ' />';
     const eol = source.includes('\r\n') ? '\r\n' : '\n';
     const lineStart = source.lastIndexOf('\n', node.start - 1) + 1;
@@ -221,13 +233,26 @@ function edit(source, root, schema, operation) {
       return make(closeLineStart, closeLineStart, nested + xml + eol, selection);
     return make(node.closeStart, node.closeStart, eol + nested + xml + eol + indent, selection);
   }
-  if (kind === 'position') {
-    if (parent?.type !== 'Canvas') throw new Error('Canvas 안의 위젯만 자유롭게 이동할 수 있습니다.');
+  if (kind === 'position' || kind === 'resize') {
+    if (parent?.type !== 'Canvas')
+      throw new Error('Canvas 안의 위젯만 자유롭게 이동하거나 크기를 조절할 수 있습니다.');
+    const attributes = kind === 'position' ? canvasPosition(operation.x, operation.y) : {};
+    if (kind === 'resize') {
+      for (const { name, minimum, maximum, hasSize } of canvasSizeAxes(schema, node)) {
+        const value = operation[name];
+        if (!Number.isFinite(value) || value <= 0) throw new Error('크기는 0보다 커야 합니다.');
+        if (hasSize) attributes[name] = value;
+        else attributes[minimum] = attributes[maximum] = value;
+      }
+    }
     let tag = source.slice(node.start, node.attributeEnd);
-    const oldCoordinates = node.properties.filter(item => item.name === 'x' || item.name === 'y');
-    for (const item of oldCoordinates.sort((a, b) => b.start - a.start))
-      tag = tag.slice(0, item.start - node.start) + tag.slice(item.end - node.start);
-    return make(node.start, node.attributeEnd, tag + canvasPosition(operation.x, operation.y));
+    for (const item of [...node.properties].reverse()) {
+      if (!Object.hasOwn(attributes, item.name)) continue;
+      tag = tag.slice(0, item.valueStart - node.start) + attributes[item.name] +
+        tag.slice(item.valueEnd - node.start);
+      delete attributes[item.name];
+    }
+    return make(node.start, node.attributeEnd, tag + formatAttributes(Object.entries(attributes)));
   }
   if (!path.length) throw new Error('루트 위젯은 삭제하거나 이동할 수 없습니다.');
   if (kind === 'remove') {
@@ -248,6 +273,6 @@ function edit(source, root, schema, operation) {
 }
 
 if (typeof module !== 'undefined')
-  module.exports = { parse, at, propertiesFor, canInsert, edit, enums };
+  module.exports = { parse, at, propertiesFor, canInsert, canvasSizeAxes, edit, enums };
 else
-  window.lotml = { parse, at, propertiesFor, canInsert, edit, enums };
+  window.lotml = { parse, at, propertiesFor, canInsert, canvasSizeAxes, edit, enums };

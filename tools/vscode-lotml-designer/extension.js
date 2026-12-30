@@ -10,6 +10,10 @@ const eventCode = require('./event-code');
 
 const viewType = 'lotgui.lotmlDesigner';
 const eventLanguages = new Set(['cpp', 'csharp', 'python']);
+const starterLayout = '<Column id="screen" padding="20" spacing="12" background="#020203">\n' +
+  '  <Label text="새 화면" fontSize="24" color="#D0D8E5" />\n' +
+  '  <Button text="확인" width="96" normal="#06080B" hovered="#090E18"\n' +
+  '          pressed="#060A11" focusRing="#457AC8" />\n</Column>\n';
 
 function html(webview, extensionUri) {
   const resource = (...parts) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, ...parts));
@@ -25,6 +29,7 @@ function html(webview, extensionUri) {
     '<select id="event-language" aria-label="이벤트 코드 언어" title="이벤트 코드 언어">',
     '<option value="cpp">C++</option><option value="csharp">C#</option>',
     '<option value="python">Python</option></select>',
+    '<button id="new-layout" title="새 디자인 만들기">New</button>',
     '<button id="native">Vulkan 미리보기</button><button id="source">LotML 소스</button></header>',
     '<main><aside class="left"><section><h2>위젯</h2><div id="palette"></div>',
     '<p class="hint">컨테이너를 선택한 뒤 클릭하거나 캔버스로 끌어 놓으세요.</p></section>',
@@ -107,6 +112,83 @@ async function revealOffset(document, offset) {
   editor.revealRange(selection, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
 }
 
+const pendingCppSetup = new Map();
+
+async function configureCppSdk(folder) {
+  let sdkPath;
+  for (const relative of ['sdk/include', 'include', '.tools/sdk/include']) {
+    const header = vscode.Uri.joinPath(folder.uri, relative, 'declarative', 'lotml.h');
+    try {
+      if ((await vscode.workspace.fs.stat(header)).type & vscode.FileType.File) {
+        sdkPath = '${workspaceFolder}/' + relative;
+        break;
+      }
+    } catch (error) {
+      if (error.code !== 'FileNotFound') throw error;
+    }
+  }
+  if (!sdkPath) return;
+
+  const normalize = value => {
+    const resolved = path.normalize(value.replaceAll('${workspaceFolder}', folder.uri.fsPath));
+    const result = resolved.replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? result.toLowerCase() : result;
+  };
+  const matchesSdk = value => normalize(value) === normalize(sdkPath);
+  const propertiesUri = vscode.Uri.joinPath(folder.uri, '.vscode', 'c_cpp_properties.json');
+  let needsDefault = true;
+  let propertiesExists = true;
+  try {
+    await vscode.workspace.fs.stat(propertiesUri);
+  } catch (error) {
+    if (error.code !== 'FileNotFound') throw error;
+    propertiesExists = false;
+  }
+  if (propertiesExists) {
+    const document = await vscode.workspace.openTextDocument(propertiesUri);
+    const version = document.version;
+    const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', propertiesUri);
+    const configurations = symbols?.find(symbol => symbol.name === 'configurations')?.children;
+    if (!configurations?.length) throw new Error('C/C++ 구성 목록을 읽지 못했습니다.');
+    needsDefault = false;
+    const edit = new vscode.WorkspaceEdit();
+    for (const configuration of configurations) {
+      const include = configuration.children.find(symbol => symbol.name === 'includePath');
+      if (!include) { needsDefault = true; continue; }
+      if (include.kind !== vscode.SymbolKind.Array) continue;
+      const values = include.children.filter(item => item.kind === vscode.SymbolKind.String)
+        .map(item => JSON.parse(document.getText(item.range)));
+      if (values.some(matchesSdk)) continue;
+      if (values.includes('${default}')) { needsDefault = true; continue; }
+      const last = include.children.at(-1);
+      const insertion = last?.range.end ?? document.positionAt(document.offsetAt(include.range.end) - 1);
+      edit.insert(propertiesUri, insertion, (last ? ', ' : '') + JSON.stringify(sdkPath));
+    }
+    if (edit.size) {
+      if (document.isDirty || document.version !== version)
+        throw new Error('C/C++ 구성 파일을 저장한 후 이벤트 코드를 다시 여세요.');
+      if (!await vscode.workspace.applyEdit(edit) || !await document.save())
+        throw new Error('C/C++ 구성 파일에 LotGUI SDK 경로를 저장하지 못했습니다.');
+    }
+  }
+
+  if (needsDefault) {
+    const config = vscode.workspace.getConfiguration('C_Cpp.default', folder.uri);
+    const includes = config.get('includePath') ?? ['${workspaceFolder}/**'];
+    if (!includes.some(matchesSdk))
+      await config.update('includePath', [...includes, sdkPath], vscode.ConfigurationTarget.WorkspaceFolder);
+  }
+}
+
+function ensureCppSdk(uri) {
+  const folder = vscode.workspace.getWorkspaceFolder(uri);
+  if (!folder || !vscode.workspace.isTrusted || !vscode.extensions.getExtension('ms-vscode.cpptools')) return;
+  const key = folder.uri.toString();
+  if (!pendingCppSetup.has(key))
+    pendingCppSetup.set(key, configureCppSdk(folder).finally(() => pendingCppSetup.delete(key)));
+  return pendingCppSetup.get(key);
+}
+
 async function existingHandler(document, companionUri, event) {
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   if (!folder) return undefined;
@@ -145,7 +227,7 @@ async function existingHandler(document, companionUri, event) {
   }
 }
 
-async function openEventCode(document, widgetPath, requested, version, language) {
+async function openEventCode(document, widgetPath, requested, version, language, statusOutput) {
   if (document.version !== version) throw new Error('화면이 변경되었습니다. 위젯을 다시 선택하세요.');
   const source = document.getText();
   const root = model.parse(source);
@@ -156,6 +238,13 @@ async function openEventCode(document, widgetPath, requested, version, language)
   if (!event) {
     await revealOffset(document, node.start);
     return false;
+  }
+  if (language === 'cpp') {
+    try {
+      await ensureCppSdk(document.uri);
+    } catch (error) {
+      statusOutput.appendLine('[IntelliSense] ' + (error.message || String(error)));
+    }
   }
   const boundName = node.attrs[event];
   const name = boundName || eventCode.unusedEventName(root, node, event, propertiesFor);
@@ -214,6 +303,37 @@ async function openEventCode(document, widgetPath, requested, version, language)
 function activate(context) {
   const statusOutput = vscode.window.createOutputChannel('LotGUI Designer');
   context.subscriptions.push(statusOutput);
+
+  async function createLayout(document, language) {
+    let copy = false;
+    if (document) {
+      const choice = await vscode.window.showQuickPick([
+        { label: '현재 디자인 복제', description: '현재 배치와 속성을 새 LotML 파일로 복사', copy: true },
+        { label: '기본 디자인으로 시작', copy: false }
+      ], { placeHolder: '새 디자인을 만드는 방법을 선택하세요.' });
+      if (!choice) return;
+      copy = choice.copy;
+    }
+
+    const defaultUri = document?.uri.with({ path: path.posix.join(
+      path.posix.dirname(document.uri.path), copy
+        ? path.posix.basename(document.uri.path).replace(/\.lotml$/i, '-copy.lotml')
+        : 'new-layout.lotml') });
+    const destination = await vscode.window.showSaveDialog({
+      defaultUri, filters: { LotML: ['lotml'] }, saveLabel: 'LotML 파일 만들기'
+    });
+    if (!destination) return;
+    const uri = /\.lotml$/i.test(destination.path) ? destination
+      : destination.with({ path: destination.path + '.lotml' });
+    const contents = Buffer.from(copy ? document.getText() : starterLayout, 'utf8');
+    const edit = new vscode.WorkspaceEdit();
+    edit.createFile(uri, { contents, overwrite: false });
+    if (!await vscode.workspace.applyEdit(edit))
+      throw new Error('LotML 파일을 만들지 못했습니다. 사용 중인 이름이라면 다른 이름을 선택하세요.');
+    if (language) await context.workspaceState.update('event-language:' + uri.toString(), language);
+    await vscode.commands.executeCommand('vscode.openWith', uri, viewType);
+  }
+
   context.subscriptions.push(vscode.window.registerCustomEditorProvider(viewType, {
     resolveCustomTextEditor(document, panel) {
       panel.webview.options = { enableScripts: true, localResourceRoots: [context.extensionUri] };
@@ -246,11 +366,13 @@ function activate(context) {
             await send();
           } else if (message.kind === 'source') {
             await vscode.window.showTextDocument(document, vscode.ViewColumn.Beside);
+          } else if (message.kind === 'newLayout') {
+            await createLayout(document, language);
           } else if (message.kind === 'openEvent') {
             if (editing) throw new Error('편집을 적용하고 있습니다. 잠시 후 다시 선택하세요.');
             editing = true;
             try {
-              const changed = await openEventCode(document, message.path, message.event, message.version, language);
+              const changed = await openEventCode(document, message.path, message.event, message.version, language, statusOutput);
               if (changed) await send();
             } finally {
               editing = false;
@@ -333,7 +455,7 @@ function activate(context) {
                     if (editing) throw new Error('편집을 적용하고 있습니다. 디자이너에서 다시 선택하세요.');
                     editing = true;
                     try {
-                      const changed = await openEventCode(document, target, undefined, snapshotVersion, language);
+                      const changed = await openEventCode(document, target, undefined, snapshotVersion, language, statusOutput);
                       if (changed) await send();
                     } finally {
                       editing = false;
@@ -371,24 +493,7 @@ function activate(context) {
     }
     return vscode.commands.executeCommand('vscode.openWith', file, viewType);
   }));
-  context.subscriptions.push(vscode.commands.registerCommand('lotgui.newLayout', async () => {
-    const uri = await vscode.window.showSaveDialog({
-      filters: { LotML: ['lotml'] }, saveLabel: 'LotML 파일 만들기'
-    });
-    if (!uri) return;
-    const edit = new vscode.WorkspaceEdit();
-    edit.createFile(uri, { overwrite: false });
-    edit.insert(uri, new vscode.Position(0, 0),
-      '<Column id="screen" padding="20" spacing="12" background="#020203">\n' +
-      '  <Label text="새 화면" fontSize="24" color="#D0D8E5" />\n' +
-      '  <Button text="확인" width="96" normal="#06080B" hovered="#090E18"\n' +
-      '          pressed="#060A11" focusRing="#457AC8" />\n</Column>\n');
-    if (!await vscode.workspace.applyEdit(edit))
-      throw new Error('LotML 파일을 만들지 못했습니다.');
-    const document = await vscode.workspace.openTextDocument(uri);
-    await document.save();
-    await vscode.commands.executeCommand('vscode.openWith', uri, viewType);
-  }));
+  context.subscriptions.push(vscode.commands.registerCommand('lotgui.newLayout', () => createLayout()));
 }
 
 module.exports = { activate };
