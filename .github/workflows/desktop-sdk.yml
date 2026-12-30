@@ -57,6 +57,7 @@ jobs:
           git -C producer apply "$PWD/tools/sdk-patches/lotml-canvas.patch"
           platform_args=()
           if [[ "$RUNNER_OS" == macOS ]]; then
+            git -C producer apply "$PWD/tools/sdk-patches/macos-key-modifiers.patch"
             platform_args+=( -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 )
           fi
           cmake -S producer -B build-producer -G Ninja -DCMAKE_BUILD_TYPE=Release \

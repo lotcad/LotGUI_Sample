@@ -1,0 +1,56 @@
+diff --git a/platform/macos/macos_platform.mm b/platform/macos/macos_platform.mm
+index 9815166..b9e024a 100644
+--- a/platform/macos/macos_platform.mm
++++ b/platform/macos/macos_platform.mm
+@@ -15,7 +15,7 @@
+ 
+ class MacOSWindowImpl;
+ 
+-lotui::KeyModifiers keyModifiers(NSEvent* event) {
++lotui::KeyModifiers eventKeyModifiers(NSEvent* event) {
+     const NSEventModifierFlags flags = event.modifierFlags;
+     return {
+         (flags & NSEventModifierFlagShift) != 0,
+@@ -171,7 +171,7 @@ private:
+     owner->pushMouse(
+         static_cast<float>(point.x),
+         static_cast<float>(self.bounds.size.height - point.y),
+-        keyModifiers(event));
++        eventKeyModifiers(event));
+ }
+ 
+ - (void)pushMouseButton:(NSEvent*)event
+@@ -186,7 +186,7 @@ private:
+         static_cast<float>(self.bounds.size.height - point.y),
+         button,
+         pressed == YES,
+-        keyModifiers(event));
++        eventKeyModifiers(event));
+ }
+ 
+ - (void)mouseMoved:(NSEvent*)event {
+@@ -278,13 +278,13 @@ private:
+             [self unmarkText];
+         }
+         if (commandPassed == YES || escape) {
+-            owner->pushKey(key, keyModifiers(event), true, event.isARepeat == YES);
++            owner->pushKey(key, eventKeyModifiers(event), true, event.isARepeat == YES);
+         }
+         return;
+     }
+     owner->pushKey(
+         keyCode(event),
+-        keyModifiers(event),
++        eventKeyModifiers(event),
+         true,
+         event.isARepeat == YES);
+     if (interpret) {
+@@ -377,7 +377,7 @@ private:
+     if (owner != nullptr) {
+         owner->pushKey(
+             keyCode(event),
+-            keyModifiers(event),
++            eventKeyModifiers(event),
+             false,
+             false);
+     }
