@@ -1,0 +1,108 @@
+name: Desktop SDK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/desktop-sdk.yml
+      - tools/sdk-patches/**
+      - examples/canvas.lotml
+
+permissions:
+  contents: read
+
+env:
+  PRODUCER_REVISION: 8a3fce24d25bb97edede40edb969eb3bcddd2e6a
+
+jobs:
+  build:
+    name: ${{ matrix.triplet }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            triplet: linux-x64-gcc
+          - runner: macos-15
+            triplet: macos-arm64-clang
+    env:
+      SDK_TRIPLET: ${{ matrix.triplet }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kimyuheon/LotGUI
+          ref: ${{ env.PRODUCER_REVISION }}
+          path: producer
+          persist-credentials: false
+
+      - name: Install Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libvulkan-dev glslang-tools mesa-vulkan-drivers xvfb xauth
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja vulkan-loader vulkan-headers glslang
+
+      - name: Build and test LotGUI
+        shell: bash
+        run: |
+          git -C producer apply --check "$PWD/tools/sdk-patches/lotml-canvas.patch"
+          git -C producer apply "$PWD/tools/sdk-patches/lotml-canvas.patch"
+          platform_args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            platform_args+=( -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 )
+          fi
+          cmake -S producer -B build-producer -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLOTUI_BUILD_DESKTOP_SDK=ON -DLOTUI_STAGE_SAMPLE_SDK=OFF \
+            -DLOTUI_BUILD_EXAMPLES=OFF -DBUILD_TESTING=ON "${platform_args[@]}"
+          cmake --build build-producer --parallel 3
+          ctest --test-dir build-producer --output-on-failure
+
+      - name: Package DesktopSDK and public headers
+        shell: bash
+        run: |
+          cmake --install build-producer --config Release --component DesktopSDK \
+            --prefix "$PWD/stage/$SDK_TRIPLET"
+          git ls-files 'sdk/include/*.h' | while IFS= read -r tracked; do
+            header="${tracked#sdk/include/}"
+            mkdir -p "stage/include/$(dirname "$header")"
+            cp "producer/$header" "stage/include/$header"
+          done
+          printf 'LotGUI source: %s\nLotGUI_Sample: %s\nLotML overlay: Canvas\n' \
+            "$PRODUCER_REVISION" "$GITHUB_SHA" > "stage/$SDK_TRIPLET/build-info-Release.txt"
+          mkdir -p dist
+          archive="lotgui-sdk-canvas-$SDK_TRIPLET.zip"
+          (cd stage && zip -qr "../dist/$archive" include "$SDK_TRIPLET")
+          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+
+      - name: Build and verify the packaged SDK as a consumer
+        shell: bash
+        run: |
+          archive="lotgui-sdk-canvas-$SDK_TRIPLET.zip"
+          (cd dist && shasum -a 256 -c "$archive.sha256")
+          unzip -q "dist/$archive" -d sdk-check
+          font="$RUNNER_TEMP/NotoSansKR-Regular.ttf"
+          curl -fsSL --retry 3 "$(jq -r '.font.url' tools/portable-lock.json)" -o "$font"
+          printf '%s  %s\n' "$(jq -r '.font.sha256' tools/portable-lock.json)" "$font" | shasum -a 256 -c -
+          cmake -S . -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLOTGUI_SDK_ROOT="$PWD/sdk-check/$SDK_TRIPLET" -DLOTGUI_FONT_FILE="$font"
+          cmake --build build-consumer --target lotml_preview --parallel 3
+          build-consumer/lotml_preview --schema | jq -e 'any(.[]; .type == "Canvas")'
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a build-consumer/lotml_preview --size 480 320 \
+              examples/canvas.lotml --capture "$RUNNER_TEMP/canvas.ppm"
+            test -s "$RUNNER_TEMP/canvas.ppm"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lotgui-sdk-canvas-${{ matrix.triplet }}
+          path: dist/*
+          if-no-files-found: error

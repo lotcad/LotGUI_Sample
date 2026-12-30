@@ -1,0 +1,87 @@
+diff --git a/declarative/lotml.cpp b/declarative/lotml.cpp
+index fe85602..6e6d2dd 100644
+--- a/declarative/lotml.cpp
++++ b/declarative/lotml.cpp
+@@ -320,6 +320,69 @@ std::unique_ptr<Widget> buildLinear(
+     return layout;
+ }
+ 
++// Reuse the layout's child ownership, painting, focus and pointer traversal.
++class CanvasLayout final : public LinearLayout {
++public:
++    explicit CanvasLayout(Size size)
++        : LinearLayout(false), size_(size) {}
++
++    void addPositionedChild(std::unique_ptr<Widget> widget, Point position,
++                            ChildLayout sizing) {
++        addChild(std::move(widget), sizing);
++        positions_.push_back({position, {sizing.minimum, sizing.maximum}});
++    }
++
++    Size measure(const LayoutConstraints& constraints) const override {
++        return constraints.constrain(size_);
++    }
++
++protected:
++    void onArrange() override {
++        const Rect area{bounds().x, bounds().y,
++            std::min(bounds().width, size_.width),
++            std::min(bounds().height, size_.height)};
++        const Rect visible = intersect(clip(), area);
++        for (std::size_t index = 0; index < childCount(); ++index) {
++            auto& child = childAt(index);
++            const auto& slot = positions_[index];
++            const Size extent = slot.sizing.constrain(child.measure(slot.sizing));
++            child.arrange({area.x + slot.position.x, area.y + slot.position.y,
++                           extent.width, extent.height}, visible);
++        }
++    }
++
++private:
++    struct Placement {
++        Point position;
++        LayoutConstraints sizing;
++    };
++    Size size_;
++    std::vector<Placement> positions_;
++};
++
++float canvasNumber(const LotmlElement& element, const char* name, float fallback) {
++    const float result = number(element, name, fallback);
++    if (result < 0.0F) fail(element, std::string(name) + " must be nonnegative");
++    return result;
++}
++
++std::unique_ptr<Widget> buildCanvas(const LotmlElement& element, BuildContext& context) {
++    auto canvas = std::make_unique<CanvasLayout>(Size{
++        canvasNumber(element, "width", 480.0F),
++        canvasNumber(element, "height", 320.0F),
++    });
++    for (const LotmlElement& child : element.children) {
++        const Point position{canvasNumber(child, "x", 0.0F), canvasNumber(child, "y", 0.0F)};
++        // Coordinates belong to this parent; the child factory validates the rest.
++        LotmlElement widgetElement = child;
++        widgetElement.attributes.erase("x");
++        widgetElement.attributes.erase("y");
++        canvas->addPositionedChild(context.buildChild(widgetElement), position, childLayout(child));
++    }
++    return canvas;
++}
++
++
+ std::unique_ptr<Widget> buildLabel(
+     const LotmlElement& element,
+     BuildContext& context) {
+@@ -962,6 +1025,12 @@ LoadedUi LotmlLoader::loadFile(
+ 
+ WidgetRegistry createDefaultWidgetRegistry() {
+     WidgetRegistry registry;
++    registry.registerWidget(
++        {"Canvas", true, {
++            {"width", PropertyType::Number, "480"},
++            {"height", PropertyType::Number, "320"},
++        }},
++        buildCanvas);
+     registry.registerWidget(
+         {"Row", true, linearProperties()},
+         [](const LotmlElement& element, BuildContext& context) {
