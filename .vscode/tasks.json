@@ -2,6 +2,20 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "LotGUI: configure IntelliSense",
+      "type": "process",
+      "command": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+        "${workspaceFolder}/tools/build-portable.ps1", "-ConfigureOnly"
+      ],
+      "problemMatcher": [],
+      "osx": {
+        "command": "/bin/bash",
+        "args": ["${workspaceFolder}/tools/build-macos.sh", "--configure"]
+      }
+    },
+    {
       "label": "LotGUI: build (portable)",
       "type": "process",
       "command": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",

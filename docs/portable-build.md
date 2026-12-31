@@ -10,6 +10,11 @@ Windows 10/11 x64에서 저장소를 ZIP으로 받거나 clone한 뒤, VS Code�
 VS Code의 Workspace Trust 안내가 나오면 이 프로젝트의 내용을 확인하고 신뢰해야
 프로젝트 작업을 실행할 수 있습니다. C/C++ 확장은 코드 탐색을 위한 선택 사항입니다.
 
+빌드 없이 C++ 자동완성을 준비하려면 VS Code에서 `LotGUI: configure IntelliSense`
+작업을 실행하세요. 휴대용 도구를 준비하고 현재 PC의 경로로
+`out/portable/compile_commands.json`을 생성합니다. 빌드 작업도 이 파일을 자동으로
+갱신합니다. VS Code에는 `LotGUI_Sample` 최상위 폴더를 열어 주세요.
+
 실행: **Terminal → Run Task → LotGUI: run example (portable)**에서 예제를 선택합니다.
 결과는 `out/portable`에 생성됩니다. `LotGUI: test (portable)`는 자동 테스트 2개,
 GUI smoke 검사 5개(노드 그래프 포함)와 리본 플러그인 V1/V2 입력 검사를 실행합니다.

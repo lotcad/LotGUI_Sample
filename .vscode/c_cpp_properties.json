@@ -2,17 +2,22 @@
   "version": 4,
   "configurations": [
     {
-      "name": "LotGUI portable Windows x64",
+      "name": "Win32",
       "compilerPath": "${workspaceFolder}/.tools/llvm-mingw-20260616-ucrt-x86_64/bin/x86_64-w64-mingw32-clang++.exe",
-      "compileCommands": "${workspaceFolder}/out/portable/compile_commands.json",
-      "includePath": ["${workspaceFolder}", "${workspaceFolder}/sdk/include"],
+      "compilerArgs": ["--target=x86_64-w64-windows-gnu"],
+      "compileCommands": ["${workspaceFolder}/out/portable/compile_commands.json"],
+      "includePath": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/sdk/include",
+        "${workspaceFolder}/.tools/Vulkan-Headers-1.4.341/include"
+      ],
       "cppStandard": "c++17",
       "intelliSenseMode": "windows-clang-x64"
     },
     {
       "name": "Mac",
       "compilerPath": "/usr/bin/clang++",
-      "compileCommands": "${workspaceFolder}/out/macos/compile_commands.json",
+      "compileCommands": ["${workspaceFolder}/out/macos/compile_commands.json"],
       "includePath": ["${workspaceFolder}", "${workspaceFolder}/sdk/include"],
       "cppStandard": "c++17",
       "intelliSenseMode": "macos-clang-arm64"

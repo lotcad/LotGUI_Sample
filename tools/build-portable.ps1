@@ -4,7 +4,8 @@ param(
     [ValidateSet('ribbon_demo', 'cad_inspector_demo', 'dashboard_demo', 'hardware_monitor_demo', 'code_editor_demo', 'list_control_demo', 'platform_probe', 'custom_draw_demo', 'conversation_demo', 'graph_canvas_demo', 'timeline_view_demo', 'lotml_dialog_demo')]
     [string]$Run,
     [switch]$Test,
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    [switch]$ConfigureOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -104,14 +105,31 @@ try {
 
     $buildDirectory = Join-Path $root 'out/portable'
     $cmake = Join-Path $cmakeBin 'cmake.exe'
-    Invoke-Checked $cmake @(
+    $configureArgs = @(
         '-S', $root, '-B', $buildDirectory, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
         "-DCMAKE_CXX_COMPILER=$compilerBin/x86_64-w64-mingw32-clang++.exe",
+        '-DCMAKE_CXX_COMPILER_TARGET=x86_64-w64-windows-gnu',
         "-DCMAKE_MAKE_PROGRAM=$ninjaBin/ninja.exe", "-DLOTGUI_SDK_ROOT=$sdkRoot",
         "-DLOTGUI_FONT_FILE=$font", "-DVulkan_INCLUDE_DIR=$vulkanInclude",
         "-DVulkan_LIBRARY=$vulkanLibrary"
     )
+    $cacheFile = Join-Path $buildDirectory 'CMakeCache.txt'
+    if (Test-Path -LiteralPath $cacheFile) {
+        $cache = Get-Content -LiteralPath $cacheFile
+        $formerRoot = ($cache -match '^CMAKE_HOME_DIRECTORY:INTERNAL=' | Select-Object -First 1) -replace '^[^=]*=', ''
+        $formerBuild = ($cache -match '^CMAKE_CACHEFILE_DIR:INTERNAL=' | Select-Object -First 1) -replace '^[^=]*=', ''
+        if (($formerRoot -and $formerRoot.Replace('/', '\') -ne $root.Replace('/', '\')) -or
+            ($formerBuild -and $formerBuild.Replace('/', '\') -ne $buildDirectory.Replace('/', '\'))) {
+            Write-Host 'Regenerating CMake metadata for the current workspace path.'
+            $configureArgs += '--fresh'
+        }
+    }
+    Invoke-Checked $cmake $configureArgs
+    if ($ConfigureOnly) {
+        Write-Host "IntelliSense compile commands: $buildDirectory/compile_commands.json"
+        return
+    }
     Invoke-Checked $cmake @('--build', $buildDirectory, '--parallel')
     # LLVM-MinGW uses its own C++ runtime; stage it beside every sample executable.
     foreach ($runtime in @('libc++.dll', 'libunwind.dll', 'libwinpthread-1.dll')) {

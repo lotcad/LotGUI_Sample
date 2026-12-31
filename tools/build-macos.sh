@@ -10,14 +10,14 @@ fi
 mode="${1:-build}"
 example="${2:-ribbon_demo}"
 case "$mode" in
-    build|--test) [[ $# -le 1 ]] ;;
+    build|--test|--configure) [[ $# -le 1 ]] ;;
     --run)
         [[ $# -eq 2 ]]
         case "$example" in
             ribbon_demo|cad_inspector_demo|list_control_demo|platform_probe|custom_draw_demo|graph_canvas_demo|lotml_dialog_demo) ;;
             *) echo "Unknown example: $example" >&2; exit 2 ;;
         esac ;;
-    *) echo "Usage: bash tools/build-macos.sh [--test|--run example]" >&2; exit 2 ;;
+    *) echo "Usage: bash tools/build-macos.sh [--configure|--test|--run example]" >&2; exit 2 ;;
 esac
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
     echo "This SDK requires native macOS ARM64 (Apple Silicon)." >&2
@@ -90,6 +90,9 @@ cmake -S "$root" -B "$build_directory" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_COMPILER=$compiler" \
     "-DLOTGUI_SDK_ROOT=$sdk_root" "-DLOTGUI_FONT_FILE=$font" "${vulkan_args[@]}"
+if [[ "$mode" == --configure ]]; then
+    exit 0
+fi
 cmake --build "$build_directory" --parallel
 if [[ "$mode" == --test ]]; then
     ctest --test-dir "$build_directory" --output-on-failure
