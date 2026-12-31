@@ -183,6 +183,8 @@ function edit(source, root, schema, operation) {
       throw new Error('속성 형식을 확인하세요.');
     if (canvasCoordinates.some(item => item.name === property.name) && Number(value) < 0)
       throw new Error('Canvas 좌표는 0 이상의 숫자여야 합니다.');
+    if (property.name === 'openLayout' && !/\.lotml$/i.test(value))
+      throw new Error('열 화면은 .lotml 파일이어야 합니다.');
     const escaped = encode(value);
     const change = existing ? make(existing.valueStart, existing.valueEnd, escaped) :
       make(node.attributeEnd, node.attributeEnd, ' ' + property.name + '="' + escaped + '"');

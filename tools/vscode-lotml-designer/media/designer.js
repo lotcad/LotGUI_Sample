@@ -17,7 +17,7 @@
     RibbonTab: '리본 탭', RibbonGroup: '리본 그룹' };
   const mainProps = new Set(['id', 'text', 'title', 'tabId', 'width', 'height', 'x', 'y',
     'padding', 'spacing', 'fontSize', 'value', 'checked', 'enabled', 'background',
-    'normal', 'color', 'textColor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+    'normal', 'color', 'textColor', 'openLayout', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
     'flex', 'mainAlign', 'crossAlign']);
   const buttonColors = {
     normal: '기본 배경색 (normal)', hovered: '마우스를 올렸을 때 (hovered)',
@@ -406,9 +406,10 @@
     additional.append(create('summary', '', '스타일 및 이벤트'));
     for (const property of model.propertiesFor(schema, node, parent)) {
       const isColor = property.type === 'color';
-      const row = create(isColor ? 'div' : 'label', 'property');
+      const isLayout = property.name === 'openLayout';
+      const row = create(isColor || isLayout ? 'div' : 'label', 'property');
       const buttonColor = node.type === 'Button' && buttonColors[property.name];
-      const label = (buttonColor || property.name) + (property.required ? ' *' : '');
+      const label = (isLayout ? '열 화면' : buttonColor || property.name) + (property.required ? ' *' : '');
       row.append(create(isColor ? 'label' : 'span', '', label));
       const choices = model.enums[property.name] ||
         (property.type === 'boolean' ? ['true', 'false'] : undefined);
@@ -437,6 +438,20 @@
         field.id = 'color-' + property.name;
         row.firstElementChild.htmlFor = field.id;
         addColorPicker(row, field, property, label, postProperty);
+      } else if (isLayout) {
+        const filename = create('span', 'layout-filename', current);
+        filename.title = current;
+        const actions = create('div', 'layout-actions');
+        const choose = create('button', '', current ? '다른 파일 선택…' : '.lotml 파일 선택…');
+        choose.addEventListener('click', () => vscode.postMessage({ kind: 'chooseLayout', path: propertyPath, version }));
+        actions.append(choose);
+        if (current) {
+          const clear = create('button', '', '연결 해제');
+          clear.addEventListener('click', () => postEdit('property', { path: propertyPath, name: property.name, value: '' }));
+          actions.append(clear);
+          row.append(filename);
+        }
+        row.append(actions);
       } else row.append(field);
       if (property.type === 'event') {
         const open = create('button', 'event-code', '코드');

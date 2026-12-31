@@ -70,7 +70,7 @@ async function previewExecutable(uri, extensionUri) {
   throw new Error('먼저 lotml_preview 타깃을 빌드하거나 lotgui.previewExecutable을 지정하세요.');
 }
 
-function previewSnapshot(xml, root) {
+function previewSnapshot(xml, root, linkPath) {
   const names = new Set();
   const paths = [];
   const rows = [];
@@ -87,6 +87,12 @@ function previewSnapshot(xml, root) {
       if (property.type === 'event' && node.attrs[property.name])
         names.add(node.attrs[property.name]);
     }
+    if (node.type === 'Button' && node.attrs.openLayout) {
+      const link = node.properties.find(property => property.name === 'openLayout');
+      const target = linkPath(node.attrs.openLayout)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+      insertions.push({ offset: link.valueStart, end: link.valueEnd, text: target });
+    }
     let id = node.attrs.id;
     if (id === undefined) {
       do { id = 'lotuiPreview' + seed++; } while (usedIds.has(id));
@@ -101,9 +107,38 @@ function previewSnapshot(xml, root) {
     node.children.forEach((child, i) => walk(child, [...widgetPath, i], index));
   };
   walk(root, [], -1);
-  for (const entry of insertions.reverse())
-    xml = xml.slice(0, entry.offset) + entry.text + xml.slice(entry.offset);
+  for (const entry of insertions.sort((a, b) => b.offset - a.offset))
+    xml = xml.slice(0, entry.offset) + entry.text + xml.slice(entry.end ?? entry.offset);
   return { xml, events: [...names], paths, targetList: rows.join('\n') + '\n' };
+}
+
+async function preparePreviewLayouts(document, directory) {
+  const root = { uri: document.uri, file: 'layout.lotml', snapshot: undefined };
+  const key = uri => process.platform === 'win32' ? uri.toString().toLowerCase() : uri.toString();
+  const layouts = new Map([[key(root.uri), root]]);
+  const events = new Set();
+  for (const layout of layouts.values()) {
+    const opened = layout === root ? document : await vscode.workspace.openTextDocument(layout.uri);
+    const xml = opened.getText();
+    layout.snapshot = previewSnapshot(xml, model.parse(xml), link => {
+      const resolved = path.resolve(path.dirname(layout.uri.fsPath), link);
+      const uri = layout.uri.with({ path: vscode.Uri.file(resolved).path });
+      if (!/\.lotml$/i.test(uri.path)) throw new Error('열 화면은 .lotml 파일이어야 합니다.');
+      const id = key(uri);
+      if (!layouts.has(id)) {
+        if (layouts.size >= 64) throw new Error('미리보기의 연결 화면 수가 64개를 넘었습니다.');
+        layouts.set(id, { uri, file: `linked-${layouts.size}/${path.basename(resolved)}` });
+      }
+      return path.posix.relative(path.posix.dirname(layout.file), layouts.get(id).file);
+    });
+    for (const event of layout.snapshot.events) events.add(event);
+  }
+  await Promise.all([...layouts.values()].map(async layout => {
+    const file = path.join(directory, layout.file);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(file, layout.snapshot.xml, 'utf8');
+  }));
+  return { ...root.snapshot, file: path.join(directory, root.file), events: [...events] };
 }
 
 async function revealOffset(document, offset) {
@@ -441,12 +476,27 @@ function activate(context) {
             }
           } else if (message.kind === 'select' && Array.isArray(message.path)) {
             selected = message.path;
-          } else if (message.kind === 'edit') {
+          } else if (message.kind === 'edit' || message.kind === 'chooseLayout') {
             if (editing || message.version !== document.version) { await send(); return; }
             editing = true;
             try {
+              let operation = message.operation;
+              if (message.kind === 'chooseLayout') {
+                const selectedFiles = await vscode.window.showOpenDialog({
+                  defaultUri: vscode.Uri.joinPath(document.uri, '..'),
+                  canSelectMany: false, filters: { LotML: ['lotml'] }, openLabel: '열 화면 지정'
+                });
+                if (message.version !== document.version) { await send(); return; }
+                if (!selectedFiles?.length) return;
+                const target = selectedFiles[0];
+                const relative = path.relative(path.dirname(document.uri.fsPath), target.fsPath);
+                if (target.scheme !== document.uri.scheme || target.authority !== document.uri.authority ||
+                    path.isAbsolute(relative)) throw new Error('레이아웃과 같은 파일 시스템의 .lotml을 선택하세요.');
+                operation = { kind: 'property', path: message.path, name: 'openLayout',
+                  value: relative.split(path.sep).join('/') };
+              }
               const source = document.getText();
-              const change = model.edit(source, model.parse(source), schema, message.operation);
+              const change = model.edit(source, model.parse(source), schema, operation);
               if (!change) return;
               const edit = new vscode.WorkspaceEdit();
               const replace = range => edit.replace(document.uri,
@@ -465,28 +515,24 @@ function activate(context) {
             if (!vscode.workspace.isTrusted)
               throw new Error('Vulkan 미리보기는 신뢰할 수 있는 작업 영역에서 실행할 수 있습니다.');
             if (preview) throw new Error('열려 있는 Vulkan 미리보기 창을 먼저 닫아 주세요.');
-            const source = document.getText();
             const snapshotVersion = document.version;
-            const snapshot = previewSnapshot(source, model.parse(source));
-            const { events } = snapshot;
-            if (events.length > 128 || events.some(name => name.length > 256 || name.includes('\0')))
-              throw new Error('미리보기가 처리할 수 있는 이벤트 이름 범위를 넘었습니다.');
             const size = (value, fallback, min, max) =>
               Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback;
             const width = size(message.width, 720, 240, 1920);
             const height = size(message.height, 530, 180, 1400);
             const exe = await previewExecutable(document.uri, context.extensionUri);
             const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'lotml-preview-'));
-            const file = path.join(directory, 'layout.lotml');
             const targetList = path.join(directory, 'targets');
-            const cleanup = () => Promise.all([file, targetList].map(item => fs.promises.unlink(item).catch(() => {})))
-              .then(() => fs.promises.rmdir(directory)).catch(() => {});
+            const cleanup = () => fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
             try {
-              await Promise.all([fs.promises.writeFile(file, snapshot.xml, 'utf8'),
-                fs.promises.writeFile(targetList, snapshot.targetList, 'utf8')]);
+              const snapshot = await preparePreviewLayouts(document, directory);
+              const { events } = snapshot;
+              if (events.length > 128 || events.some(name => name.length > 256 || name.includes('\0')))
+                throw new Error('미리보기가 처리할 수 있는 이벤트 이름 범위를 넘었습니다.');
+              await fs.promises.writeFile(targetList, snapshot.targetList, 'utf8');
               if (disposed || preview) { await cleanup(); return; }
               const child = spawn(exe, ['--size', String(width), String(height),
-                '--reveal', targetList, file, ...events], {
+                '--reveal', targetList, snapshot.file, ...events], {
                 cwd: path.dirname(exe), shell: false, stdio: ['ignore', 'pipe', 'pipe']
               });
               preview = child;

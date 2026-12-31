@@ -1,0 +1,207 @@
+diff --git a/declarative/lotml.cpp b/declarative/lotml.cpp
+index 6e6d2dd..65bc571 100644
+--- a/declarative/lotml.cpp
++++ b/declarative/lotml.cpp
+@@ -3,6 +3,7 @@
+ #include "widgets/box.h"
+ #include "widgets/button.h"
+ #include "widgets/checkbox.h"
++#include "widgets/dialog.h"
+ #include "widgets/label.h"
+ #include "widgets/linear_layout.h"
+ #include "widgets/numeric_input.h"
+@@ -13,9 +14,11 @@
+ 
+ #include <algorithm>
+ #include <cerrno>
++#include <cctype>
+ #include <cmath>
+ #include <cstdlib>
+ #include <fstream>
++#include <iostream>
+ #include <limits>
+ #include <sstream>
+ #include <unordered_set>
+@@ -473,6 +476,12 @@ std::unique_ptr<Widget> buildButton(
+     if (const std::string* eventName = attribute(element, "onClick")) {
+         callback = context.event(*eventName);
+     }
++    if (auto link = context.layoutLink(element)) {
++        callback = [link = std::move(link), event = std::move(callback)] {
++            link();
++            if (event) event();
++        };
++    }
+     const Size minimum{
+         std::max(0.0F, number(element, "width", 120.0F)),
+         std::max(0.0F, number(element, "height", 40.0F)),
+@@ -872,10 +881,53 @@ std::vector<WidgetDescriptor> WidgetRegistry::descriptors() const {
+     return result;
+ }
+ 
++namespace {
++
++std::string readLotmlFile(const std::filesystem::path& file) {
++    std::ifstream stream(file, std::ios::binary);
++    if (!stream) throw LotmlError("failed to open LotML file: " + file.u8string());
++    std::ostringstream contents;
++    contents << stream.rdbuf();
++    if (!stream.good() && !stream.eof())
++        throw LotmlError("failed to read LotML file: " + file.u8string());
++    return contents.str();
++}
++
++struct LayoutNavigation {
++    WidgetRegistry registry;
++    LoadOptions options;
++    DialogHost* host{nullptr};
++};
++
++std::unique_ptr<Dialog> linkedDialog(std::unique_ptr<Widget> content,
++    LayoutNavigation& navigation, const std::string& title) {
++    const auto size = content->measure({});
++    auto dialog = std::make_unique<Dialog>(std::move(content), Size{
++        std::max(360.0F, size.width + 48.0F), std::max(180.0F, size.height + 104.0F)});
++    if (const auto& text = navigation.options.textEngine) {
++        auto bar = std::make_unique<Row>();
++        LinearLayoutOptions options;
++        options.mainAxisAlignment = MainAxisAlignment::SpaceBetween;
++        options.crossAxisAlignment = CrossAxisAlignment::Center;
++        bar->setOptions(options);
++        bar->addChild(std::make_unique<Label>(text, title, TextStyle{}));
++        auto close = std::make_unique<Label>(text, "Close", TextStyle{});
++        auto* host = navigation.host;
++        bar->addChild(std::make_unique<Button>(std::move(close), Size{74.0F, 32.0F},
++            [host] { host->dismissModal(); }));
++        dialog->setTitle(std::move(bar));
++    }
++    return dialog;
++}
++
++} // namespace
++
+ struct BuildContext::State {
+     const WidgetRegistry* registry{nullptr};
+     LoadOptions options;
+     std::unordered_map<std::string, Widget*> widgetsById;
++    std::filesystem::path directory;
++    std::shared_ptr<LayoutNavigation> navigation;
+ };
+ 
+ BuildContext::BuildContext(State& state) noexcept
+@@ -943,6 +995,40 @@ std::function<void()> BuildContext::event(std::string_view name) const {
+     return found->second;
+ }
+ 
++std::function<void()> BuildContext::layoutLink(const LotmlElement& element) {
++    const auto* value = attribute(element, "openLayout");
++    if (!value || value->empty()) return {};
++    const auto target = (state_->directory / std::filesystem::u8path(*value)).lexically_normal();
++    auto extension = target.extension().u8string();
++    std::transform(extension.begin(), extension.end(), extension.begin(),
++        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++    if (extension != ".lotml") fail(element, "openLayout must refer to a .lotml file");
++    if (!state_->navigation) {
++        state_->navigation = std::make_shared<LayoutNavigation>(
++            LayoutNavigation{*state_->registry, state_->options, nullptr});
++    }
++    return [navigation = state_->navigation, target] {
++        auto& host = *navigation->host;
++        std::unique_ptr<Widget> content;
++        auto title = target.stem().u8string();
++        try {
++            const auto root = parseDocument(readLotmlFile(target));
++            State state{&navigation->registry, navigation->options, {}, target.parent_path(), navigation};
++            BuildContext context(state);
++            content = context.buildChild(root);
++        } catch (const LotmlError& error) {
++            std::clog << error.what() << '\n';
++            if (!navigation->options.textEngine) return;
++            content = std::make_unique<Label>(navigation->options.textEngine,
++                "Could not open " + target.filename().u8string(), TextStyle{});
++            title = "LotML";
++        }
++        auto dialog = linkedDialog(std::move(content), *navigation, title);
++        if (host.hasModal()) host.dismissModal();
++        host.showModal(std::move(dialog));
++    };
++}
++
+ LoadedUi::LoadedUi(
+     std::unique_ptr<WidgetTree> tree,
+     std::unordered_map<std::string, Widget*> widgetsById)
+@@ -986,16 +1072,20 @@ const WidgetRegistry& LotmlLoader::registry() const noexcept {
+ LoadedUi LotmlLoader::loadString(
+     std::string_view xml,
+     LoadOptions options) const {
+-    return loadString(xml, std::move(options), {});
++    return loadDocument(xml, std::move(options), {}, {});
+ }
+ 
+-LoadedUi LotmlLoader::loadString(
+-    std::string_view xml, LoadOptions options, const RootWrapper& wrapRoot) const {
++LoadedUi LotmlLoader::loadDocument(std::string_view xml, LoadOptions options,
++    const std::filesystem::path& directory, const RootWrapper& wrapRoot) const {
+     LotmlElement rootElement = parseDocument(xml);
+-    BuildContext::State state{&registry_, std::move(options), {}};
++    BuildContext::State state{&registry_, std::move(options), {}, directory, {}};
+     BuildContext context(state);
+     std::unique_ptr<Widget> root = context.buildChild(rootElement);
+     if (wrapRoot) root = wrapRoot(std::move(root));
++    if (state.navigation) {
++        if (!dynamic_cast<DialogHost*>(root.get())) root = std::make_unique<DialogHost>(std::move(root));
++        state.navigation->host = static_cast<DialogHost*>(root.get());
++    }
+     return LoadedUi(
+         std::make_unique<WidgetTree>(std::move(root)),
+         std::move(state.widgetsById));
+@@ -1011,16 +1101,8 @@ LoadedUi LotmlLoader::loadFile(
+     const std::filesystem::path& file,
+     LoadOptions options,
+     const RootWrapper& wrapRoot) const {
+-    std::ifstream stream(file, std::ios::binary);
+-    if (!stream) {
+-        throw LotmlError("failed to open LotML file: " + file.u8string());
+-    }
+-    std::ostringstream contents;
+-    contents << stream.rdbuf();
+-    if (!stream.good() && !stream.eof()) {
+-        throw LotmlError("failed to read LotML file: " + file.u8string());
+-    }
+-    return loadString(contents.str(), std::move(options), wrapRoot);
++    const auto source = std::filesystem::absolute(file);
++    return loadDocument(readLotmlFile(source), std::move(options), source.parent_path(), wrapRoot);
+ }
+ 
+ WidgetRegistry createDefaultWidgetRegistry() {
+@@ -1082,6 +1164,7 @@ WidgetRegistry createDefaultWidgetRegistry() {
+                 {"width", PropertyType::Number, "120"},
+                 {"height", PropertyType::Number, "40"},
+                 {"onClick", PropertyType::Event, ""},
++                {"openLayout", PropertyType::String, ""},
+                 {"normal", PropertyType::Color, "#2678F0FF"},
+                 {"hovered", PropertyType::Color, "#3B94FFFF"},
+                 {"pressed", PropertyType::Color, "#1459C7FF"},
+diff --git a/declarative/lotml.h b/declarative/lotml.h
+index 3b183da..4aafb48 100644
+--- a/declarative/lotml.h
++++ b/declarative/lotml.h
+@@ -85,6 +85,7 @@ public:
+     std::unique_ptr<Widget> buildChild(const LotmlElement& element);
+     std::shared_ptr<const TextEngine> textEngine() const noexcept;
+     std::function<void()> event(std::string_view name) const;
++    std::function<void()> layoutLink(const LotmlElement& element);
+ 
+ private:
+     friend class LotmlLoader;
+@@ -138,8 +139,8 @@ public:
+         const RootWrapper& wrapRoot) const;
+ 
+ private:
+-    LoadedUi loadString(
+-        std::string_view xml, LoadOptions options, const RootWrapper& wrapRoot) const;
++    LoadedUi loadDocument(std::string_view xml, LoadOptions options,
++        const std::filesystem::path& directory, const RootWrapper& wrapRoot) const;
+     WidgetRegistry registry_;
+ };
+ 

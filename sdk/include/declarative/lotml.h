@@ -85,6 +85,7 @@ public:
     std::unique_ptr<Widget> buildChild(const LotmlElement& element);
     std::shared_ptr<const TextEngine> textEngine() const noexcept;
     std::function<void()> event(std::string_view name) const;
+    std::function<void()> layoutLink(const LotmlElement& element);
 
 private:
     friend class LotmlLoader;
@@ -132,6 +133,8 @@ public:
         LoadOptions options = {}) const;
 
 private:
+    LoadedUi loadDocument(std::string_view xml, LoadOptions options,
+        const std::filesystem::path& directory) const;
     WidgetRegistry registry_;
 };
 

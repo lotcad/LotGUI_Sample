@@ -1,0 +1,4 @@
+<Canvas width="480" height="320">
+  <Button id="openDetails" text="상세 화면 열기" x="36" y="40"
+          width="148" height="42" openLayout="details.lotml" />
+</Canvas>

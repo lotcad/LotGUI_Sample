@@ -48,6 +48,14 @@ the alpha channel of an explicit `#RRGGBBAA` value.
 
 ## Connect event code to a C++ application
 
+To open another layout without writing event code, select a Button, click
+**열 화면 → .lotml 파일 선택…** and choose the target file. Try
+`examples/linked-layout/main.lotml`. The button stores `openLayout` as a path
+relative to the current file. A single click opens the target in a dialog in
+Vulkan preview or when the application loads the main file with a DesktopSDK
+that supports `openLayout`. Close the dialog with the title bar button or Esc.
+Keep the files in the same relative locations when shipping the application.
+
 If an event is unassigned, opening its code adds an event name to LotML and
 creates a handler in a companion header such as `settings.lotml.events.h`.
 Double-clicking a caption widget inside a Button or Checkbox also opens the

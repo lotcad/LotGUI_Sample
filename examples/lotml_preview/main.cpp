@@ -3,6 +3,7 @@
 #include "platform/platform_backend.h"
 #include "platform/runtime_paths.h"
 #include "renderer/vulkan/vulkan_renderer.h"
+#include "widgets/dialog.h"
 #include "text/freetype/freetype_text_engine.h"
 #include "widgets/ribbon.h"
 
@@ -218,7 +219,9 @@ int runPreview(const std::vector<std::filesystem::path>& args) {
                 if (!targets.empty() && event.type == lotui::PlatformEventType::MouseButtonReleased &&
                     event.button == lotui::PointerButton::Primary) {
                     const lotui::Point point{event.x, event.y};
-                    const auto target = revealTargetAt(targets, point);
+                    const auto* dialogHost = dynamic_cast<const lotui::DialogHost*>(&ui.tree().root());
+                    const auto target = dialogHost && dialogHost->hasModal()
+                        ? std::nullopt : revealTargetAt(targets, point);
                     if (doubleClick.advance(target, point)) {
                         std::cout << "LOTML_OPEN_EVENT " << *target << std::endl;
                         return 0;

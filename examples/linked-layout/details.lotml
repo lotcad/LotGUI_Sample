@@ -1,0 +1,4 @@
+<Column padding="8" spacing="12">
+  <Label text="두 번째 화면입니다." fontSize="21" />
+  <Label text="이 화면은 다른 LotML 파일에서 열렸습니다." fontSize="15" />
+</Column>

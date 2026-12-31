@@ -12,6 +12,7 @@
     {"name":"width","type":"number","default":"120","required":false},
     {"name":"height","type":"number","default":"40","required":false},
     {"name":"onClick","type":"event","default":"","required":false},
+    {"name":"openLayout","type":"string","default":"","required":false},
     {"name":"normal","type":"color","default":"#2678F0FF","required":false},
     {"name":"hovered","type":"color","default":"#3B94FFFF","required":false},
     {"name":"pressed","type":"color","default":"#1459C7FF","required":false},
