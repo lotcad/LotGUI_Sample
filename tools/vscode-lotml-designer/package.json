@@ -2,7 +2,7 @@
   "name": "lotml-designer",
   "displayName": "LotGUI Designer",
   "description": "Visual editor and Vulkan preview for LotGUI LotML layouts",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "publisher": "lotgui",
   "license": "MIT",
   "engines": { "vscode": "^1.85.0" },

@@ -113,6 +113,7 @@ async function revealOffset(document, offset) {
 }
 
 const pendingCppSetup = new Map();
+const refreshedCppHeaders = new WeakSet();
 
 async function configureCppSdk(folder) {
   let sdkPath;
@@ -137,6 +138,7 @@ async function configureCppSdk(folder) {
   const matchesSdk = value => normalize(value) === normalize(sdkPath);
   const propertiesUri = vscode.Uri.joinPath(folder.uri, '.vscode', 'c_cpp_properties.json');
   let needsDefault = true;
+  let changed = false;
   let propertiesExists = true;
   try {
     await vscode.workspace.fs.stat(propertiesUri);
@@ -169,15 +171,19 @@ async function configureCppSdk(folder) {
         throw new Error('C/C++ 구성 파일을 저장한 후 이벤트 코드를 다시 여세요.');
       if (!await vscode.workspace.applyEdit(edit) || !await document.save())
         throw new Error('C/C++ 구성 파일에 LotGUI SDK 경로를 저장하지 못했습니다.');
+      changed = true;
     }
   }
 
   if (needsDefault) {
     const config = vscode.workspace.getConfiguration('C_Cpp.default', folder.uri);
     const includes = config.get('includePath') ?? ['${workspaceFolder}/**'];
-    if (!includes.some(matchesSdk))
+    if (!includes.some(matchesSdk)) {
       await config.update('includePath', [...includes, sdkPath], vscode.ConfigurationTarget.WorkspaceFolder);
+      changed = true;
+    }
   }
+  return { changed };
 }
 
 function ensureCppSdk(uri) {
@@ -187,6 +193,19 @@ function ensureCppSdk(uri) {
   if (!pendingCppSetup.has(key))
     pendingCppSetup.set(key, configureCppSdk(folder).finally(() => pendingCppSetup.delete(key)));
   return pendingCppSetup.get(key);
+}
+
+async function refreshCppHeader(document, sdkSetup) {
+  if (!sdkSetup || (!sdkSetup.changed && refreshedCppHeaders.has(document))) return;
+  if (vscode.workspace.getConfiguration('C_Cpp', document.uri).get('intelliSenseEngine') === 'disabled') return;
+  const cpp = vscode.extensions.getExtension('ms-vscode.cpptools');
+  await cpp?.activate();
+  const command = 'C_Cpp.RestartIntelliSenseForFile';
+  const commands = await vscode.commands.getCommands();
+  // The C/C++ command applies to the active editor, so check again after activation.
+  if (!commands.includes(command) || vscode.window.activeTextEditor?.document !== document) return;
+  await vscode.commands.executeCommand(command);
+  refreshedCppHeaders.add(document);
 }
 
 async function existingHandler(document, companionUri, event) {
@@ -239,9 +258,10 @@ async function openEventCode(document, widgetPath, requested, version, language,
     await revealOffset(document, node.start);
     return false;
   }
+  let sdkSetup;
   if (language === 'cpp') {
     try {
-      await ensureCppSdk(document.uri);
+      sdkSetup = await ensureCppSdk(document.uri);
     } catch (error) {
       statusOutput.appendLine('[IntelliSense] ' + (error.message || String(error)));
     }
@@ -295,8 +315,15 @@ async function openEventCode(document, widgetPath, requested, version, language,
   }
   if (edit.size && !await vscode.workspace.applyEdit(edit))
     throw new Error('이벤트 코드와 LotML 연결을 저장하지 못했습니다.');
-  const updated = await vscode.workspace.openTextDocument(companionUri);
+  let updated = await vscode.workspace.openTextDocument(companionUri);
+  if (language === 'cpp' && updated.languageId !== 'cpp')
+    updated = await vscode.languages.setTextDocumentLanguage(updated, 'cpp');
   await revealOffset(updated, plan.handler);
+  if (language === 'cpp') {
+    void refreshCppHeader(updated, sdkSetup).catch(error => {
+      statusOutput.appendLine('[IntelliSense] ' + (error.message || String(error)));
+    });
+  }
   return !boundName;
 }
 

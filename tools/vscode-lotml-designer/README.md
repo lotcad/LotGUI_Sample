@@ -52,6 +52,9 @@ With the VS Code C/C++ extension installed, opening C++ event code adds the
 LotGUI SDK include directory to the trusted workspace's IntelliSense settings
 when the SDK is present. Designer checks `sdk/include`, `include`, and
 `.tools/sdk/include`, and keeps existing include paths and compile commands.
+It opens generated `.lotml.events.h` files in C++ mode and restarts IntelliSense
+for that header the first time it is opened in Designer, or after it adds an SDK
+include path.
 
 Include the companion header and call its `bindEvents` before loading the layout.
 Use `examples/settings.lotml` and `examples/settings.lotml.events.h` as a pair.
