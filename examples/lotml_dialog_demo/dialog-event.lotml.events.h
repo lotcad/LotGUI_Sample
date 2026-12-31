@@ -15,9 +15,12 @@
 namespace lotui::designer::layout_dialog_event {
 
 template <typename Container>
-declarative::LoadedUi loadWrappedLayout(const std::filesystem::path& file,
-    declarative::LoadOptions options) {
-    using namespace declarative;
+::lotui::declarative::LoadedUi loadWrappedLayout(const std::filesystem::path& file,
+    ::lotui::declarative::LoadOptions options) {
+    using ::lotui::declarative::BuildContext;
+    using ::lotui::declarative::LotmlElement;
+    using ::lotui::declarative::LotmlError;
+    using ::lotui::declarative::LotmlLoader;
     LotmlLoader loader;
     loader.registry().registerWidget({"LayoutContainer", true, {}},
         [](const LotmlElement& element, BuildContext& context) {
@@ -44,7 +47,7 @@ declarative::LoadedUi loadWrappedLayout(const std::filesystem::path& file,
 inline void handle_showDialog_89224e6a22(
     DialogHost& host, const std::shared_ptr<const TextEngine>& textEngine,
     const std::filesystem::path& dialogFile) {
-    declarative::LoadOptions dialogOptions;
+    ::lotui::declarative::LoadOptions dialogOptions;
     dialogOptions.textEngine = textEngine;
     layout_dialog_content::bindEvents(dialogOptions, host);
     auto loaded = loadWrappedLayout<Dialog>(dialogFile, std::move(dialogOptions));
@@ -67,7 +70,7 @@ inline void handle_showDialog_89224e6a22(
 
 // LotUI handler insertion point
 
-inline void bindEvents(declarative::LoadOptions& options, DialogHost*& host,
+inline void bindEvents(::lotui::declarative::LoadOptions& options, DialogHost*& host,
     const std::filesystem::path& dialogFile) {
     options.events.try_emplace("showDialog", [&host, text = options.textEngine, dialogFile] {
         if (host && !host->hasModal()) handle_showDialog_89224e6a22(*host, text, dialogFile);

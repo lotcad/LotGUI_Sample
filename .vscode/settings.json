@@ -1,0 +1,5 @@
+{
+  "files.associations": {
+    "*.lotml.events.h": "cpp"
+  }
+}

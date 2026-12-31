@@ -11,7 +11,7 @@ inline void handle_closeDialog_00e69fd5b5(DialogHost& host) {
 
 // LotGUI handler insertion point
 
-inline void bindEvents(declarative::LoadOptions& options, DialogHost& host) {
+inline void bindEvents(::lotui::declarative::LoadOptions& options, DialogHost& host) {
     options.events.try_emplace("closeDialog", [&host] { handle_closeDialog_00e69fd5b5(host); });
     // LotGUI binding insertion point
 }
