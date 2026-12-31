@@ -1,5 +1,5 @@
 diff --git a/declarative/lotml.cpp b/declarative/lotml.cpp
-index 6e6d2dd..65bc571 100644
+index 6e6d2dd..6d3f688 100644
 --- a/declarative/lotml.cpp
 +++ b/declarative/lotml.cpp
 @@ -3,6 +3,7 @@
@@ -35,7 +35,7 @@ index 6e6d2dd..65bc571 100644
      const Size minimum{
          std::max(0.0F, number(element, "width", 120.0F)),
          std::max(0.0F, number(element, "height", 40.0F)),
-@@ -872,10 +881,53 @@ std::vector<WidgetDescriptor> WidgetRegistry::descriptors() const {
+@@ -872,10 +881,60 @@ std::vector<WidgetDescriptor> WidgetRegistry::descriptors() const {
      return result;
  }
  
@@ -60,10 +60,11 @@ index 6e6d2dd..65bc571 100644
 +std::unique_ptr<Dialog> linkedDialog(std::unique_ptr<Widget> content,
 +    LayoutNavigation& navigation, const std::string& title) {
 +    const auto size = content->measure({});
-+    auto dialog = std::make_unique<Dialog>(std::move(content), Size{
-+        std::max(360.0F, size.width + 48.0F), std::max(180.0F, size.height + 104.0F)});
++    const DialogStyle style;
++    Size desired{size.width + style.contentPadding.horizontal(), size.height + style.contentPadding.vertical()};
++    std::unique_ptr<Row> bar;
 +    if (const auto& text = navigation.options.textEngine) {
-+        auto bar = std::make_unique<Row>();
++        bar = std::make_unique<Row>();
 +        LinearLayoutOptions options;
 +        options.mainAxisAlignment = MainAxisAlignment::SpaceBetween;
 +        options.crossAxisAlignment = CrossAxisAlignment::Center;
@@ -73,8 +74,14 @@ index 6e6d2dd..65bc571 100644
 +        auto* host = navigation.host;
 +        bar->addChild(std::make_unique<Button>(std::move(close), Size{74.0F, 32.0F},
 +            [host] { host->dismissModal(); }));
-+        dialog->setTitle(std::move(bar));
++        const auto titleSize = bar->measure({});
++        desired.width = std::max(desired.width, titleSize.width + style.titlePadding.horizontal());
++        desired.height += titleSize.height + style.titlePadding.vertical() +
++            style.titleDividerHeight + style.titleContentSpacing;
 +    }
++    auto dialog = std::make_unique<Dialog>(std::move(content),
++        Size{std::max(360.0F, desired.width), std::max(180.0F, desired.height)}, style);
++    if (bar) dialog->setTitle(std::move(bar));
 +    return dialog;
 +}
 +
@@ -89,7 +96,7 @@ index 6e6d2dd..65bc571 100644
  };
  
  BuildContext::BuildContext(State& state) noexcept
-@@ -943,6 +995,40 @@ std::function<void()> BuildContext::event(std::string_view name) const {
+@@ -943,6 +1002,40 @@ std::function<void()> BuildContext::event(std::string_view name) const {
      return found->second;
  }
  
@@ -130,7 +137,7 @@ index 6e6d2dd..65bc571 100644
  LoadedUi::LoadedUi(
      std::unique_ptr<WidgetTree> tree,
      std::unordered_map<std::string, Widget*> widgetsById)
-@@ -986,16 +1072,20 @@ const WidgetRegistry& LotmlLoader::registry() const noexcept {
+@@ -986,16 +1079,20 @@ const WidgetRegistry& LotmlLoader::registry() const noexcept {
  LoadedUi LotmlLoader::loadString(
      std::string_view xml,
      LoadOptions options) const {
@@ -155,7 +162,7 @@ index 6e6d2dd..65bc571 100644
      return LoadedUi(
          std::make_unique<WidgetTree>(std::move(root)),
          std::move(state.widgetsById));
-@@ -1011,16 +1101,8 @@ LoadedUi LotmlLoader::loadFile(
+@@ -1011,16 +1108,8 @@ LoadedUi LotmlLoader::loadFile(
      const std::filesystem::path& file,
      LoadOptions options,
      const RootWrapper& wrapRoot) const {
@@ -174,7 +181,7 @@ index 6e6d2dd..65bc571 100644
  }
  
  WidgetRegistry createDefaultWidgetRegistry() {
-@@ -1082,6 +1164,7 @@ WidgetRegistry createDefaultWidgetRegistry() {
+@@ -1082,6 +1171,7 @@ WidgetRegistry createDefaultWidgetRegistry() {
                  {"width", PropertyType::Number, "120"},
                  {"height", PropertyType::Number, "40"},
                  {"onClick", PropertyType::Event, ""},

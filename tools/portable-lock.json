@@ -35,7 +35,7 @@
     "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
   },
   "sdk": {
-    "sha256": "b77a56cb7aa06b63b8a966f2dbaf307eab5b2d2f35483af5d8f9bb1cf5f94489",
+    "sha256": "cfddbee266e0357a838df9111a04aa60ed31c00364baff3ffe17faabd65aeaf7",
     "file": "sdk/packages/windows-x64-llvm-mingw-20260616.zip"
   }
 }
