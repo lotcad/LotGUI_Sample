@@ -211,18 +211,46 @@ async function refreshCppHeader(document, sdkSetup) {
   refreshedCppHeaders.add(document);
 }
 
-async function existingHandler(document, companionUri, event) {
+async function resolveEventBinding(document, source, binding) {
+  const start = binding.index + binding[0].length;
+  const symbol = /^&?\s*((?:[a-zA-Z_]\w*::)*[a-zA-Z_]\w*)(?=\s*[,;)])/.exec(source.slice(start));
+  if (symbol) {
+    if (!symbol[1].includes('::')) {
+      const local = new RegExp('\\bvoid\\s+' + symbol[1] + '\\s*\\(').exec(source);
+      if (local) return { document, offset: local.index };
+    }
+    const position = document.positionAt(start + symbol[0].length - 1);
+    const definitions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, position);
+    const definition = definitions?.[0];
+    if (definition) {
+      const implementation = await vscode.workspace.openTextDocument(definition.targetUri || definition.uri);
+      const range = definition.targetSelectionRange || definition.range;
+      return { document: implementation, offset: implementation.offsetAt(range.start) };
+    }
+  }
+  return { document, offset: start };
+}
+
+async function existingHandler(document, companion, event) {
+  const escaped = JSON.stringify(event).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = '(?:u8)?"' + escaped + '"';
+  const match = new RegExp('\\.events\\s*(?:\\.\\s*(?:try_emplace|emplace|insert_or_assign)' +
+    '\\s*\\(\\s*' + name + '\\s*,|\\[\\s*' + name + '\\s*\\]\\s*=)\\s*');
+  const findBinding = source => match.exec(source.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    token => token.startsWith('/') ? token.replace(/[^\r\n]/g, ' ') : token));
+  if (companion) {
+    const source = companion.getText();
+    const binding = findBinding(source);
+    if (binding) return resolveEventBinding(companion, source, binding);
+  }
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   if (!folder) return undefined;
   const include = new vscode.RelativePattern(folder, '**/*.{cc,cpp,cxx,h,hpp,hxx}');
   const exclude = '**/{build*,out,sdk,.git,.tools,vendor,third_party}/**';
   const uris = await vscode.workspace.findFiles(include, exclude, 1500);
-  const escaped = JSON.stringify(event).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const name = '(?:u8)?"' + escaped + '"';
-  const match = new RegExp('\\.events\\s*(?:\\.\\s*(?:try_emplace|emplace|insert_or_assign)' +
-    '\\s*\\(\\s*' + name + '\\s*,|\\[\\s*' + name + '\\s*\\]\\s*=)\\s*');
   for (const uri of uris) {
-    if (uri.path.endsWith('.lotml.events.h') || uri.toString() === companionUri.toString()) continue;
+    if (uri.path.endsWith('.lotml.events.h')) continue;
     const open = vscode.workspace.textDocuments.find(item => item.uri.toString() === uri.toString());
     let source;
     try {
@@ -230,22 +258,10 @@ async function existingHandler(document, companionUri, event) {
     } catch {
       continue;
     }
-    const binding = match.exec(source);
+    const binding = findBinding(source);
     if (!binding) continue;
     const target = open || await vscode.workspace.openTextDocument(uri);
-    const start = binding.index + binding[0].length;
-    const symbol = /^&?\s*((?:[a-zA-Z_]\w*::)*[a-zA-Z_]\w*)/.exec(source.slice(start));
-    if (symbol) {
-      const position = target.positionAt(start + symbol[0].length - 1);
-      const definitions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, position);
-      const definition = definitions?.[0];
-      if (definition) {
-        const implementation = await vscode.workspace.openTextDocument(definition.targetUri || definition.uri);
-        const range = definition.targetSelectionRange || definition.range;
-        return { document: implementation, offset: implementation.offsetAt(range.start) };
-      }
-    }
-    return { document: target, offset: start };
+    return resolveEventBinding(target, source, binding);
   }
 }
 
@@ -302,16 +318,26 @@ async function openEventCode(document, widgetPath, requested, version, language,
       if (statError.code !== 'FileNotFound') throw statError;
     }
   }
-  const companionVersion = companion?.version;
-  const header = companion ? companion.getText() : eventCode.header(layoutName, language);
-  const plan = eventCode.plan(header, name, language);
-  if (language === 'cpp' && boundName && plan.edits.length) {
-    const existing = await existingHandler(document, companionUri, name);
+  const openCode = async (target, offset) => {
+    if (language === 'cpp' && target.languageId !== 'cpp')
+      target = await vscode.languages.setTextDocumentLanguage(target, 'cpp');
+    await revealOffset(target, offset);
+    if (language === 'cpp') {
+      void refreshCppHeader(target, sdkSetup).catch(error => {
+        statusOutput.appendLine('[IntelliSense] ' + (error.message || String(error)));
+      });
+    }
+  };
+  if (language === 'cpp' && boundName) {
+    const existing = await existingHandler(document, companion, name);
     if (existing) {
-      await revealOffset(existing.document, existing.offset);
+      await openCode(existing.document, existing.offset);
       return false;
     }
   }
+  const companionVersion = companion?.version;
+  const header = companion ? companion.getText() : eventCode.header(layoutName, language);
+  const plan = eventCode.plan(header, name, language);
   if (document.version !== version || companion?.version !== companionVersion)
     throw new Error('화면 또는 이벤트 코드가 변경되었습니다. 위젯을 다시 선택하세요.');
   const edit = new vscode.WorkspaceEdit();
@@ -332,15 +358,7 @@ async function openEventCode(document, widgetPath, requested, version, language,
   }
   if (edit.size && !await vscode.workspace.applyEdit(edit))
     throw new Error('이벤트 코드와 LotML 연결을 저장하지 못했습니다.');
-  let updated = await vscode.workspace.openTextDocument(companionUri);
-  if (language === 'cpp' && updated.languageId !== 'cpp')
-    updated = await vscode.languages.setTextDocumentLanguage(updated, 'cpp');
-  await revealOffset(updated, plan.handler);
-  if (language === 'cpp') {
-    void refreshCppHeader(updated, sdkSetup).catch(error => {
-      statusOutput.appendLine('[IntelliSense] ' + (error.message || String(error)));
-    });
-  }
+  await openCode(await vscode.workspace.openTextDocument(companionUri), plan.handler);
   return !boundName;
 }
 

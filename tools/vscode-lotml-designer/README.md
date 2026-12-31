@@ -53,7 +53,9 @@ creates a handler in a companion header such as `settings.lotml.events.h`.
 Double-clicking a caption widget inside a Button or Checkbox also opens the
 owning control's event when the caption has no event of its own.
 Opening it again retains the handler body. The designer also looks up named
-handlers registered through common `LoadOptions::events` expressions in the workspace.
+handlers and inline lambdas registered through common `LoadOptions::events`
+expressions, including in a hand-written companion header. Adding a new
+handler to an existing companion requires its handler and binding insertion markers.
 
 With the VS Code C/C++ extension installed, opening C++ event code adds the
 LotGUI SDK include directory to the trusted workspace's IntelliSense settings
