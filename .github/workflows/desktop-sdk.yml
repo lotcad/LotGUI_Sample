@@ -8,6 +8,7 @@ on:
       - .github/workflows/desktop-sdk.yml
       - tools/sdk-patches/**
       - examples/canvas.lotml
+      - examples/linked-layout/**
 
 permissions:
   contents: read
@@ -55,6 +56,7 @@ jobs:
         run: |
           git -C producer apply --check "$PWD/tools/sdk-patches/lotml-canvas.patch"
           git -C producer apply "$PWD/tools/sdk-patches/lotml-canvas.patch"
+          git -C producer apply "$PWD/tools/sdk-patches/lotml-open-layout.patch"
           platform_args=()
           if [[ "$RUNNER_OS" == macOS ]]; then
             git -C producer apply "$PWD/tools/sdk-patches/macos-key-modifiers.patch"
@@ -76,17 +78,17 @@ jobs:
             mkdir -p "stage/include/$(dirname "$header")"
             cp "producer/$header" "stage/include/$header"
           done
-          printf 'LotGUI source: %s\nLotGUI_Sample: %s\nLotML overlay: Canvas\n' \
+          printf 'LotGUI source: %s\nLotGUI_Sample: %s\nLotML overlays: Canvas, openLayout\n' \
             "$PRODUCER_REVISION" "$GITHUB_SHA" > "stage/$SDK_TRIPLET/build-info-Release.txt"
           mkdir -p dist
-          archive="lotgui-sdk-canvas-$SDK_TRIPLET.zip"
+          archive="lotgui-sdk-open-layout-$SDK_TRIPLET.zip"
           (cd stage && zip -qr "../dist/$archive" include "$SDK_TRIPLET")
           (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
 
       - name: Build and verify the packaged SDK as a consumer
         shell: bash
         run: |
-          archive="lotgui-sdk-canvas-$SDK_TRIPLET.zip"
+          archive="lotgui-sdk-open-layout-$SDK_TRIPLET.zip"
           (cd dist && shasum -a 256 -c "$archive.sha256")
           unzip -q "dist/$archive" -d sdk-check
           font="$RUNNER_TEMP/NotoSansKR-Regular.ttf"
@@ -95,7 +97,7 @@ jobs:
           cmake -S . -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DLOTGUI_SDK_ROOT="$PWD/sdk-check/$SDK_TRIPLET" -DLOTGUI_FONT_FILE="$font"
           cmake --build build-consumer --target lotml_preview --parallel 3
-          build-consumer/lotml_preview --schema | jq -e 'any(.[]; .type == "Canvas")'
+          build-consumer/lotml_preview --schema | jq -e 'any(.[]; .type == "Canvas") and any(.[]; .type == "Button" and any(.properties[]; .name == "openLayout"))'
           if [[ "$RUNNER_OS" == Linux ]]; then
             timeout 45s xvfb-run -a build-consumer/lotml_preview --size 480 320 \
               --capture "$RUNNER_TEMP/canvas.ppm" examples/canvas.lotml
@@ -104,6 +106,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lotgui-sdk-canvas-${{ matrix.triplet }}
+          name: lotgui-sdk-open-layout-${{ matrix.triplet }}
           path: dist/*
           if-no-files-found: error
