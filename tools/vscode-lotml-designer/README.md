@@ -24,10 +24,13 @@ in LotML and uses your application's existing handlers when they are registered.
 Open `examples/canvas.lotml` or add **Canvas (자유 배치)** to a layout. Drop a
 Button from the palette onto the Canvas, then drag the control to move it.
 Select a control and drag its bottom-right handle to resize it. The Designer
-saves the result in LotML and undo reverts the entire drag. You can also edit
-`x`, `y` and the size in the property panel. Widgets without a `width` or
-`height` use matching minimum and maximum values for that dimension. Positions
-are logical pixels from the Canvas's top-left corner. The Canvas clips overflow.
+saves the result in LotML and undo reverts the entire drag. You can also drag the
+bottom-right handle of a Canvas itself. Inside a Row or Column, dragging a
+control changes its order along the layout axis. The resize handle sets matching
+minimum and maximum sizes so flex and stretch honor the new size. Widget-owned
+content, such as a Ribbon's tabs, follows its widget's sizing rules.
+Edit `x`, `y` and the size in the property panel for exact values. Positions are
+logical pixels from the Canvas's top-left corner. The Canvas clips overflow.
 
 Use **Vulkan 미리보기** with an SDK that supports Canvas to see the native layout.
 The Windows portable SDK in this checkout includes this support. Other SDKs

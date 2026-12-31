@@ -138,12 +138,13 @@
     outer.classList.toggle('disabled-widget', a.enabled === 'false');
   }
 
-  function enableCanvasManipulation(outer, node, path) {
+  function enableManipulation(outer, node, path, placement) {
     const axes = model.canvasSizeAxes(schema, node);
+    const axis = placement === 'Row' ? 'x' : placement === 'Column' ? 'y' : undefined;
     const handle = create('span', 'resize-handle');
     handle.title = '크기 조절';
     handle.setAttribute('aria-hidden', 'true');
-    outer.classList.add('canvas-child');
+    if (placement) outer.classList.add('draggable-widget');
     outer.append(handle);
     for (const { name, minimum } of axes) {
       if (outer.style[name] && node.attrs[minimum] === undefined) outer.style[minimum] = '0';
@@ -153,13 +154,23 @@
     outer.addEventListener('pointerdown', event => {
       if (event.button !== 0 || !event.isPrimary || event.target.closest('.widget') !== outer ||
           event.target.closest('button')) return;
+      const resize = event.target === handle;
+      if (!resize && !placement) return;
       event.stopPropagation();
       const bounds = outer.getBoundingClientRect();
       gesture = {
         pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
-        resize: event.target === handle, style: outer.style.cssText, bounds,
+        resize, style: outer.style.cssText, bounds,
         x: Number(node.attrs.x) || 0, y: Number(node.attrs.y) || 0
       };
+      if (!resize && axis) {
+        const size = axis === 'x' ? 'width' : 'height';
+        const center = rect => rect[axis] + rect[size] / 2;
+        gesture.center = center(bounds);
+        gesture.stops = [...outer.parentElement.children]
+          .filter(sibling => sibling !== outer && sibling.classList.contains('widget'))
+          .map(sibling => center(sibling.getBoundingClientRect()));
+      }
       outer.setPointerCapture(event.pointerId);
     });
     outer.addEventListener('pointermove', event => {
@@ -171,16 +182,22 @@
       if (gesture.resize) {
         const change = {};
         for (const { name, minimum, maximum, hasSize } of axes) {
-          const lower = hasSize ? Math.max(1, Number(node.attrs[minimum]) || 0) : 1;
+          const fixedByParent = !!axis || !hasSize;
+          const lower = fixedByParent ? 1 : Math.max(1, Number(node.attrs[minimum]) || 0);
           const limit = Number(node.attrs[maximum]);
-          const upper = hasSize && Number.isFinite(limit) ? Math.max(lower, limit) : Infinity;
+          const upper = !fixedByParent && Number.isFinite(limit) ? Math.max(lower, limit) : Infinity;
           const delta = name === 'width' ? dx : dy;
           const value = Math.min(upper, Math.max(lower, Math.round(gesture.bounds[name] + delta)));
           outer.style[name] = px(value);
-          if (!hasSize) outer.style[minimum] = outer.style[maximum] = px(value);
+          if (fixedByParent) outer.style[minimum] = outer.style[maximum] = px(value);
           change[name] = value;
         }
         gesture.change = change;
+      } else if (axis) {
+        const delta = axis === 'x' ? dx : dy;
+        outer.style.transform = axis === 'x' ? `translateX(${delta}px)` : `translateY(${delta}px)`;
+        outer.style.zIndex = '2';
+        gesture.change = { index: gesture.stops.filter(stop => gesture.center + delta > stop).length };
       } else {
         const x = Math.max(0, Math.round(gesture.x + dx));
         const y = Math.max(0, Math.round(gesture.y + dy));
@@ -195,7 +212,9 @@
       gesture = undefined;
       if (completed.change) {
         outer.style.cssText = completed.style;
-        postEdit(completed.resize ? 'resize' : 'position', { path, ...completed.change });
+        const kind = completed.resize ? 'resize' : axis ? 'reorder' : 'position';
+        if (kind !== 'reorder' || completed.change.index !== path.at(-1))
+          postEdit(kind, { path, ...completed.change });
       }
     });
     outer.addEventListener('lostpointercapture', event => {
@@ -213,7 +232,9 @@
     outer.dataset.path = nodeKey;
     outer.title = type + (a.id ? ' · ' + a.id : '');
     styles(node, outer);
-    const inCanvas = path.length > 0 && model.at(root, path.slice(0, -1))?.type === 'Canvas';
+    const parentType = path.length ? model.at(root, path.slice(0, -1))?.type : undefined;
+    const placement = ['Canvas', 'Row', 'Column'].includes(parentType) ? parentType : undefined;
+    const inCanvas = placement === 'Canvas';
     if (inCanvas) {
       outer.style.position = 'absolute';
       outer.style.left = px(a.x ?? 0);
@@ -325,7 +346,7 @@
       outer.append(create('span', 'hint', type));
       appendChildren();
     }
-    if (inCanvas) enableCanvasManipulation(outer, node, path);
+    if (placement || type === 'Canvas') enableManipulation(outer, node, path, placement);
     return outer;
   }
 

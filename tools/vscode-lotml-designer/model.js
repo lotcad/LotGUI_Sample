@@ -233,16 +233,17 @@ function edit(source, root, schema, operation) {
       return make(closeLineStart, closeLineStart, nested + xml + eol, selection);
     return make(node.closeStart, node.closeStart, eol + nested + xml + eol + indent, selection);
   }
+  const inFlow = parent?.type === 'Row' || parent?.type === 'Column';
   if (kind === 'position' || kind === 'resize') {
-    if (parent?.type !== 'Canvas')
-      throw new Error('Canvas 안의 위젯만 자유롭게 이동하거나 크기를 조절할 수 있습니다.');
+    if (parent?.type !== 'Canvas' && !(kind === 'resize' && (inFlow || node.type === 'Canvas')))
+      throw new Error('이 배치에서는 위젯 위치 또는 크기를 직접 조절할 수 없습니다.');
     const attributes = kind === 'position' ? canvasPosition(operation.x, operation.y) : {};
     if (kind === 'resize') {
       for (const { name, minimum, maximum, hasSize } of canvasSizeAxes(schema, node)) {
         const value = operation[name];
         if (!Number.isFinite(value) || value <= 0) throw new Error('크기는 0보다 커야 합니다.');
         if (hasSize) attributes[name] = value;
-        else attributes[minimum] = attributes[maximum] = value;
+        if (inFlow || !hasSize) attributes[minimum] = attributes[maximum] = value;
       }
     }
     let tag = source.slice(node.start, node.attributeEnd);
@@ -260,14 +261,19 @@ function edit(source, root, schema, operation) {
     if (selectedTab) change.related = make(selectedTab.start, selectedTab.end, '');
     return change;
   }
-  if (kind === 'up' || kind === 'down') {
-    const siblingIndex = path[path.length - 1] + (kind === 'up' ? -1 : 1);
-    const sibling = at(root, [...parentPath, siblingIndex]);
-    if (!sibling) return undefined;
-    const [first, second] = [node, sibling].sort((a, b) => a.start - b.start);
-    return make(first.start, second.end, source.slice(second.start, second.end) +
-      source.slice(first.end, second.start) + source.slice(first.start, first.end),
-    [...parentPath, siblingIndex]);
+  if (kind === 'up' || kind === 'down' || kind === 'reorder') {
+    if (kind === 'reorder' && !inFlow) throw new Error('가로·세로 배치에서 순서를 변경할 수 있습니다.');
+    const index = path.at(-1);
+    const target = kind === 'reorder' ? operation.index : index + (kind === 'up' ? -1 : 1);
+    if (!Number.isSafeInteger(target) || target < 0 || target >= parent.children.length || target === index)
+      return undefined;
+    const start = Math.min(index, target);
+    const siblings = parent.children.slice(start, Math.max(index, target) + 1);
+    const order = siblings.filter(sibling => sibling !== node);
+    order.splice(target - start, 0, node);
+    const text = order.map((sibling, i) => source.slice(sibling.start, sibling.end) +
+      (siblings[i + 1] ? source.slice(siblings[i].end, siblings[i + 1].start) : '')).join('');
+    return make(siblings[0].start, siblings.at(-1).end, text, [...parentPath, target]);
   }
   throw new Error('지원하지 않는 편집입니다.');
 }
