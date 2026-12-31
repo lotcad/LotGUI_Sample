@@ -95,6 +95,8 @@ h2 { margin: 12px 0 8px; font-size: 13px; font-weight: 600; }
 #selected { overflow-wrap: anywhere; }
 .actions { display: flex; gap: 5px; padding-block: 8px; }
 .property { display: grid; gap: 3px; margin-bottom: 7px; font-size: 12px; }
+.color-fields { display: grid; grid-template-columns: 35px minmax(0, 1fr); gap: 5px; }
+.color-picker { min-height: 26px; padding: 2px; cursor: pointer; }
 .event-code { justify-self: start; }
 input, select {
   width: 100%;
@@ -169,7 +171,14 @@ summary { cursor: pointer; padding-block: 7px; }
 }
 .widget-Button { justify-content: center; background: var(--widget-background, var(--control)); }
 .widget-Button:hover, .widget-TextField:hover, .widget-NumericInput:hover {
-  background: var(--widget-hover, var(--hover));
+  background: var(--widget-hover, var(--widget-background, var(--hover)));
+}
+.widget-Button:active { background: var(--widget-pressed, var(--widget-hover, var(--widget-background, var(--hover)))); }
+.widget-Button.disabled-widget, .widget-TextField.disabled-widget, .widget-NumericInput.disabled-widget {
+  background: var(--widget-disabled, var(--widget-background, var(--field)));
+}
+.widget:focus-visible, .tabs button:focus-visible {
+  box-shadow: inset 0 0 0 var(--widget-focus-width, 2px) var(--widget-focus, var(--accent));
 }
 .widget-TextField { min-width: 142px; }
 .widget-NumericInput { min-width: 95px; justify-content: space-between; }
@@ -182,7 +191,10 @@ summary { cursor: pointer; padding-block: 7px; }
   color: var(--checkmark, var(--accent));
   border: 1px solid var(--line);
 }
+.widget-Checkbox:hover > .check { background: var(--check-hover, var(--check-fill, var(--field))); }
+.widget-Checkbox.disabled-widget > .check { background: var(--check-disabled, var(--check-fill, var(--field))); }
 .step { color: var(--step-text, var(--muted)); background: var(--step-fill, #2e3742); }
+.step:active { background: var(--step-pressed, var(--step-fill, #2e3742)); }
 .widget-Box { background: #333840; }
 .widget-Ribbon { align-self: stretch; background: var(--surface); min-width: 92px; }
 .tabs {
@@ -203,6 +215,7 @@ summary { cursor: pointer; padding-block: 7px; }
   background: var(--tab-selected, var(--selection));
   border-bottom: 2px solid var(--accent);
 }
+.tabs button:active { background: var(--tab-pressed, var(--tab-hover, var(--hover))); }
 .widget-RibbonTab { display: flex; gap: 6px; min-height: 42px; padding: 4px; }
 .widget-RibbonGroup {
   padding: 4px;

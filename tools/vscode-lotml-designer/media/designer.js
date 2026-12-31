@@ -17,7 +17,13 @@
     RibbonTab: '리본 탭', RibbonGroup: '리본 그룹' };
   const mainProps = new Set(['id', 'text', 'title', 'tabId', 'width', 'height', 'x', 'y',
     'padding', 'spacing', 'fontSize', 'value', 'checked', 'enabled', 'background',
-    'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'flex', 'mainAlign', 'crossAlign']);
+    'normal', 'color', 'textColor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+    'flex', 'mainAlign', 'crossAlign']);
+  const buttonColors = {
+    normal: '기본 배경색 (normal)', hovered: '마우스를 올렸을 때 (hovered)',
+    pressed: '누르고 있을 때 (pressed)'
+  };
+  const hexColor = /^#[a-f\d]{6}([a-f\d]{2})?$/i;
   const sequences = new Map();
 
   const say = text => { byId('status').textContent = text; };
@@ -116,12 +122,41 @@
   function applyColors(widget, attrs, bindings) {
     for (const [property, css] of Object.entries(bindings)) {
       const hex = attrs[property];
-      if (!/^#[a-f\d]{6}([a-f\d]{2})?$/i.test(hex ?? '')) continue;
+      if (!hexColor.test(hex ?? '')) continue;
       const [red, green, blue, alpha = 1] =
         hex.slice(1).match(/../g).map(byte => parseInt(byte, 16) / 255);
       // LotML uses linear RGB, as does the native renderer before display conversion.
       widget.style.setProperty(css, `color(srgb-linear ${red} ${green} ${blue} / ${alpha})`);
     }
+  }
+
+  function mapColor(hex, convertChannel) {
+    const bytes = hex.slice(1, 7).match(/../g);
+    return '#' + bytes.map(byte => Math.round(convertChannel(parseInt(byte, 16) / 255) * 255)
+      .toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function addColorPicker(row, field, property, label, postProperty) {
+    const picker = create('input', 'color-picker');
+    picker.type = 'color';
+    picker.setAttribute('aria-label', label + ' 색상표');
+    picker.title = '색상표 열기';
+    const sync = () => {
+      const current = hexColor.test(field.value) ? field.value : property.default;
+      picker.value = hexColor.test(current || '') ? mapColor(current, channel => channel <= 0.0031308
+        ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055) : '#000000';
+    };
+    field.addEventListener('input', sync);
+    picker.addEventListener('change', () => {
+      const alpha = hexColor.test(field.value) ? field.value.slice(7) : '';
+      field.value = mapColor(picker.value, channel => channel <= 0.04045
+        ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) + alpha;
+      postProperty();
+    });
+    sync();
+    const fields = create('div', 'color-fields');
+    fields.append(picker, field);
+    row.append(fields);
   }
 
   function styles(node, outer) {
@@ -300,7 +335,7 @@
         const checked = a.checked === 'true';
         const check = create('span', 'check', checked ? '✓' : '');
         applyColors(check, a, { [checked ? 'checkedColor' : 'unchecked']: '--check-fill',
-          checkmark: '--checkmark' });
+          hovered: '--check-hover', disabled: '--check-disabled', checkmark: '--checkmark' });
         outer.append(check);
       }
       if (node.children.length) appendChildren();
@@ -308,11 +343,15 @@
         a.value ?? '0' : a.text ?? (node.text.trim() || captions[type] || type)));
       if (type === 'NumericInput') {
         const step = create('span', 'step', '−   +');
-        applyColors(step, a, { stepButton: '--step-fill', indicator: '--step-text' });
+        applyColors(step, a, { stepButton: '--step-fill', stepButtonPressed: '--step-pressed',
+          indicator: '--step-text' });
         outer.append(step);
       }
-      applyColors(outer, a, { normal: '--widget-background',
-        hovered: '--widget-hover', color: 'color', textColor: 'color' });
+      applyColors(outer, a, { normal: '--widget-background', hovered: '--widget-hover',
+        pressed: '--widget-pressed', disabled: '--widget-disabled', focusRing: '--widget-focus',
+        color: 'color', textColor: 'color' });
+      if (type !== 'Label' && a.enabled !== 'false') outer.tabIndex = 0;
+      if (a.focusRingWidth !== undefined) outer.style.setProperty('--widget-focus-width', px(a.focusRingWidth));
       if (a.contentPadding) outer.style.padding = inset(a.contentPadding);
       if (type === 'Label' && a.horizontalAlign) outer.style.textAlign = a.horizontalAlign;
     } else if (type === 'Box') {
@@ -321,7 +360,8 @@
       const tabs = create('div', 'tabs');
       applyColors(outer, a, { background: 'background-color', tabBar: '--tab-bar',
         tabNormal: '--tab-normal', tabSelected: '--tab-selected', tabHovered: '--tab-hover',
-        textColor: '--tab-text', selectedTextColor: '--tab-selected-text' });
+        tabPressed: '--tab-pressed', focusRing: '--widget-focus', textColor: '--tab-text',
+        selectedTextColor: '--tab-selected-text' });
       const saved = node.children.findIndex(tab => tab.attrs.tabId === sequences.get(nodeKey));
       const active = saved >= 0 ? saved :
         Math.max(0, node.children.findIndex(tab => tab.attrs.tabId === a.selectedTab));
@@ -364,8 +404,11 @@
     const additional = create('details');
     additional.append(create('summary', '', '스타일 및 이벤트'));
     for (const property of model.propertiesFor(schema, node, parent)) {
-      const row = create('label', 'property');
-      row.append(create('span', '', property.name + (property.required ? ' *' : '')));
+      const isColor = property.type === 'color';
+      const row = create(isColor ? 'div' : 'label', 'property');
+      const buttonColor = node.type === 'Button' && buttonColors[property.name];
+      const label = (buttonColor || property.name) + (property.required ? ' *' : '');
+      row.append(create(isColor ? 'label' : 'span', '', label));
       const choices = model.enums[property.name] ||
         (property.type === 'boolean' ? ['true', 'false'] : undefined);
       const field = create(choices ? 'select' : 'input');
@@ -383,12 +426,17 @@
       }
       field.value = current;
       const propertyPath = [...selection];
-      field.addEventListener('change', () => postEdit('property',
-        { path: propertyPath, name: property.name, value: field.value }));
+      const postProperty = () => postEdit('property',
+        { path: propertyPath, name: property.name, value: field.value });
+      field.addEventListener('change', postProperty);
       field.addEventListener('keydown', event => {
         if (event.key === 'Enter' && !event.isComposing && field.tagName === 'INPUT') field.blur();
       });
-      row.append(field);
+      if (isColor) {
+        field.id = 'color-' + property.name;
+        row.firstElementChild.htmlFor = field.id;
+        addColorPicker(row, field, property, label, postProperty);
+      } else row.append(field);
       if (property.type === 'event') {
         const open = create('button', 'event-code', '코드');
         open.type = 'button';
@@ -396,7 +444,7 @@
         open.addEventListener('click', () => openEvent(propertyPath, property.name));
         row.append(open);
       }
-      (mainProps.has(property.name) || current ? host : additional).append(row);
+      (mainProps.has(property.name) || buttonColor || current ? host : additional).append(row);
     }
     if (additional.childElementCount > 1) host.append(additional);
   }

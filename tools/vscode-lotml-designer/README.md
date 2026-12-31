@@ -41,6 +41,11 @@ current in-memory document, including unsaved changes, in the actual LotGUI
 renderer at the selected window size. Double-clicking a widget in this window
 closes the preview and opens the same event code in VS Code.
 
+Click a color swatch in the properties panel to open the color picker, or type
+a LotML hex value in the adjacent field. Button colors are listed together as
+the normal, hovered and pressed background colors. Picking a color preserves
+the alpha channel of an explicit `#RRGGBBAA` value.
+
 ## Connect event code to a C++ application
 
 If an event is unassigned, opening its code adds an event name to LotML and
@@ -100,15 +105,25 @@ In LotGUI_Sample, the **LotGUI: run example (portable)** task also lists
 
 ## Install
 
+The [LotGUI homepage](https://lotgui.github.io/#install-designer) provides a
+VSIX with Vulkan preview built in for Windows x64. Install it, open a `.lotml`
+file in Designer in a trusted workspace and click **Vulkan 미리보기**. The PC
+needs a Vulkan-capable graphics driver.
+
 From the LotGUI or LotGUI_Sample root, build and install the extension locally.
 Python 3 and VS Code with the `code` command are required.
 
 ```sh
 python tools/vscode-lotml-designer/package_vsix.py out
-code --install-extension out/lotml-designer-0.3.0.vsix
 ```
 
 The VSIX can also be installed from the Extensions view using **Install from VSIX…**.
+To include the Windows x64 preview when creating the VSIX, pass the directory
+produced by the Windows portable build.
+
+```sh
+python tools/vscode-lotml-designer/package_vsix.py out --windows-preview out/portable
+```
 
 ## Build the Vulkan preview
 
@@ -120,9 +135,10 @@ In LotGUI_Sample, configure against a DesktopSDK that exports
 cmake --build build --config Release --target lotml_preview
 ```
 
-Use the workspace setting `lotgui.previewExecutable` if your executable lives
-outside the default build directories. Native preview is available in trusted
-workspaces. Relaunch it to see changes made since the previous launch.
+The Designer uses `lotgui.previewExecutable` when set, then the bundled preview
+on Windows x64 if present, then the default workspace build directories. Native
+preview is available in trusted workspaces. Relaunch it to see changes made
+since the previous launch.
 
 When the C++ LotML widget registry changes, regenerate the bundled descriptor
 list with `lotml_preview --schema` and save its UTF-8 output as `schema.json`.

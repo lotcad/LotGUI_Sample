@@ -48,17 +48,20 @@ function html(webview, extensionUri) {
   ].join('');
 }
 
-async function previewExecutable(uri) {
+async function previewExecutable(uri, extensionUri) {
   const configured = vscode.workspace.getConfiguration('lotgui', uri).get('previewExecutable', '');
   if (configured && !path.isAbsolute(configured))
     throw new Error('lotgui.previewExecutable에는 실행 파일의 절대 경로를 지정하세요.');
   const folder = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
   const name = 'lotml_preview' + (process.platform === 'win32' ? '.exe' : '');
-  const candidates = configured ? [configured] : folder ? [
+  const builds = folder ? [
     ['build', 'Release'], ['build', 'Debug'], ['build'],
     ['build-sdk-portable', 'Release'], ['build-sdk-portable'],
     ['out', 'portable'], ['out', 'macos']
   ].map(parts => path.join(folder, ...parts, name)) : [];
+  const bundled = process.platform === 'win32' && process.arch === 'x64'
+    ? [path.join(extensionUri.fsPath, 'preview', 'windows-x64', name)] : [];
+  const candidates = configured ? [configured] : [...bundled, ...builds];
   for (const file of candidates) {
     try {
       if ((await fs.promises.stat(file)).isFile()) return file;
@@ -440,7 +443,7 @@ function activate(context) {
               Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback;
             const width = size(message.width, 720, 240, 1920);
             const height = size(message.height, 530, 180, 1400);
-            const exe = await previewExecutable(document.uri);
+            const exe = await previewExecutable(document.uri, context.extensionUri);
             const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'lotml-preview-'));
             const file = path.join(directory, 'layout.lotml');
             const targetList = path.join(directory, 'targets');

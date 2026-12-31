@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the dependency-free LotGUI Designer as a VSIX."""
+"""Package LotGUI Designer as a VSIX, optionally with the Windows x64 preview."""
 
 import argparse
 import json
@@ -17,6 +17,8 @@ def element(parent, name, text=None, **attributes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_directory", type=Path)
+    parser.add_argument("--windows-preview", type=Path, metavar="PORTABLE_BUILD",
+                        help="bundle the Windows x64 preview from a portable build directory")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     package = json.loads((source / "package.json").read_text(encoding="utf-8"))
@@ -55,6 +57,27 @@ def main():
     ):
         element(types, "Default", Extension=extension, ContentType=mime)
 
+    preview_files = []
+    if args.windows_preview:
+        preview = args.windows_preview.resolve()
+        required = (
+            "lotml_preview.exe", "libc++.dll", "libunwind.dll", "libwinpthread-1.dll",
+            "resources/fonts/NotoSansKR-Regular.ttf", "legal/LICENSE",
+            "legal/THIRD_PARTY_NOTICES.md", "legal/toolchain/LICENSE.TXT",
+            "legal/licenses/NOTO-SANS-KR-OFL.txt",
+        )
+        for file in required:
+            if not (preview / file).is_file():
+                parser.error(f"Windows x64 preview is missing {preview / file}")
+        preview_files = sorted({preview / file for file in required} |
+                               {file for file in (preview / "legal").rglob("*") if file.is_file()})
+        for extension, mime in (("exe", "application/octet-stream"), ("dll", "application/octet-stream"),
+                                ("ttf", "font/ttf"), ("def", "text/plain")):
+            element(types, "Default", Extension=extension, ContentType=mime)
+        for file in ("legal/LICENSE", "legal/toolchain/LICENSE.TXT"):
+            element(types, "Override", PartName=f"/extension/preview/windows-x64/{file}",
+                    ContentType="text/plain")
+
     files = (
         "extension.js", "event-code.js", "model.js", "package.json", "schema.json",
         "language-configuration.json", "lotml.tmLanguage.json", "README.md",
@@ -70,6 +93,9 @@ def main():
         for file in files:
             archive.write(source / file, f"extension/{file}")
         archive.write(source.parent.parent / "LICENSE", "extension/LICENSE.txt")
+        for file in preview_files:
+            relative = file.relative_to(preview).as_posix()
+            archive.write(file, f"extension/preview/windows-x64/{relative}")
     print(output)
 
 
