@@ -212,7 +212,8 @@
       if (gesture?.pointer !== event.pointerId) return;
       const dx = event.clientX - gesture.startX;
       const dy = event.clientY - gesture.startY;
-      if (!gesture.change && Math.max(Math.abs(dx), Math.abs(dy)) < 3) return;
+      const threshold = gesture.resize ? 3 : 5;
+      if (!gesture.change && Math.max(Math.abs(dx), Math.abs(dy)) < threshold) return;
       if (!gesture.change) pick(path);
       if (gesture.resize) {
         const change = {};

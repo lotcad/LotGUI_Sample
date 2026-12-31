@@ -50,6 +50,8 @@ the alpha channel of an explicit `#RRGGBBAA` value.
 
 If an event is unassigned, opening its code adds an event name to LotML and
 creates a handler in a companion header such as `settings.lotml.events.h`.
+Double-clicking a caption widget inside a Button or Checkbox also opens the
+owning control's event when the caption has no event of its own.
 Opening it again retains the handler body. The designer also looks up named
 handlers registered through common `LoadOptions::events` expressions in the workspace.
 
@@ -94,7 +96,10 @@ the package requirements and run commands.
 Open `examples/lotml_dialog_demo/dialog-event.lotml` in the designer and
 double-click **대화상자 열기**. The C++ event opens in `dialog-event.lotml.events.h`.
 Build and run `lotml_dialog_demo`, then click the button to open the modal
-dialog. Close it with **확인** or **Esc**.
+dialog. Its body is loaded from `examples/lotml_dialog_demo/dialog-content.lotml`
+when the event runs. Open that file separately in Designer to edit the modal
+body. Double-click its **확인** button to open the `closeDialog` handler in
+`dialog-content.lotml.events.h`. The modal closes with **확인** or **Esc**.
 
 ```sh
 cmake --build build --config Release --target lotml_dialog_demo

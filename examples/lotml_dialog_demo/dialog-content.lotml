@@ -1,0 +1,8 @@
+<Column id="dialogContent" spacing="12" crossAlign="stretch">
+  <Label text="두 번째 LotML 화면을 열었습니다." fontSize="15" color="#A2B1C4" />
+  <Row mainAlign="end">
+    <Button id="confirmButton" text="확인" width="84" height="34"
+            normal="#080F1D" hovered="#0B182C" pressed="#060A11" focusRing="#457AC8"
+            onClick="closeDialog" />
+  </Row>
+</Column>

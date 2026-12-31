@@ -253,12 +253,26 @@ async function openEventCode(document, widgetPath, requested, version, language,
   if (document.version !== version) throw new Error('화면이 변경되었습니다. 위젯을 다시 선택하세요.');
   const source = document.getText();
   const root = model.parse(source);
-  const node = model.at(root, widgetPath);
-  if (!node) throw new Error('위젯 위치가 변경되었습니다.');
+  const clicked = model.at(root, widgetPath);
+  if (!clicked) throw new Error('위젯 위치가 변경되었습니다.');
   const propertiesFor = item => model.propertiesFor(schema, item);
-  const event = eventCode.defaultEvent(node, propertiesFor(node), requested);
+  let node = clicked;
+  let event = eventCode.defaultEvent(node, propertiesFor(node), requested);
+  // A Button or Checkbox can use another widget, such as a Label, as its caption.
+  // A double-click on that caption should open its owning control's event.
+  if (!event && !requested) {
+    for (let depth = widgetPath.length - 1; depth >= 0; depth--) {
+      const parentPath = widgetPath.slice(0, depth);
+      const parent = model.at(root, parentPath);
+      if (parent.type !== 'Button' && parent.type !== 'Checkbox') continue;
+      node = parent;
+      widgetPath = parentPath;
+      event = eventCode.defaultEvent(node, propertiesFor(node));
+      break;
+    }
+  }
   if (!event) {
-    await revealOffset(document, node.start);
+    await revealOffset(document, clicked.start);
     return false;
   }
   let sdkSetup;
